@@ -135,6 +135,41 @@ Rules:
 - Helper CLI validation rejects sensitive filenames such as `.npmrc`, `.env*`, and `credentials.json`.
 - `bun.lockb` is not supported.
 
+## Incomplete vulnerability checks
+
+Vulnerability data comes from OSV. When OSV does not respond, the API still returns `200` with the results it has, so read these fields before treating zero hits as clean.
+
+`POST /ci/analyze` and `GET /report/<analysisId>`:
+
+```json
+{
+  "summary": {
+    "total": 12,
+    "malwareCount": 0,
+    "vulnerabilityCount": 0,
+    "vulnerabilityUncheckedCount": 3
+  },
+  "packages": [
+    {
+      "name": "example-package",
+      "version": "1.2.3",
+      "type": "direct",
+      "vulnerabilityUnchecked": true
+    }
+  ]
+}
+```
+
+- `summary.vulnerabilityUncheckedCount`: number of packages OSV gave no answer for. Omitted when every package was checked.
+- `packages[].vulnerabilityUnchecked`: `true` on each affected package, otherwise omitted.
+- A stored report keeps the result of its original scan. Run `POST /ci/analyze` again to repeat the check.
+
+`GET /package/vulnerabilities` returns a `status`:
+
+- `ok`: the check completed, so zero `hits` means none were found.
+- `lookup-failed`: OSV did not respond. Try again later.
+- `version-unresolved`: the version could not be resolved, so nothing was checked. Pass an exact `version`.
+
 ## Fallback curl example
 
 ```bash

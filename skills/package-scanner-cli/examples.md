@@ -26,6 +26,7 @@ Expected behavior:
 2. Prefer the Node.js helper CLI when it exists in the current workspace.
 3. Run `analyze` with the lockfile and `package.json`.
 4. Report malware count, vulnerability count, metadata alerts, and `analysisId`.
+5. If `summary.vulnerabilityUncheckedCount` is above `0`, report the scan as incomplete rather than clean.
 
 ### Single package reputation check
 
@@ -69,4 +70,20 @@ Key findings:
 Next action:
 
 - Remove the flagged package and regenerate the lockfile
+```
+
+When some packages could not be checked:
+
+```markdown
+Scan target: pnpm-lock.yaml + package.json
+Verdict: incomplete, vulnerabilities not checked for 3 of 12 packages
+
+Key findings:
+
+- Malware: no hits
+- Vulnerabilities: no hits in the 9 packages that were checked
+
+Next action:
+
+- Run the scan again later, because the vulnerability database did not respond
 ```
