@@ -11,9 +11,20 @@ const BUILT_CLI_PATH = new URL(
   import.meta.url,
 );
 
+/**
+ * Runs the CLI without the Node.js settings of the caller. Some of them, such as
+ * NODE_USE_ENV_PROXY, make Node.js itself print a warning to stderr, which these tests check.
+ */
+function runCli(...args: string[]) {
+  const env = { ...process.env };
+  delete env.NODE_OPTIONS;
+  delete env.NODE_USE_ENV_PROXY;
+  return execFileAsync("node", [BUILT_CLI_PATH.pathname, ...args], { env });
+}
+
 describe("built CLI integration", () => {
   it("prints help from the built artifact", async () => {
-    const { stdout, stderr } = await execFileAsync("node", [BUILT_CLI_PATH.pathname, "--help"]);
+    const { stdout, stderr } = await runCli("--help");
 
     expect(stderr).toBe("");
     expect(stdout).toContain("PackageScanner CLI helper");
@@ -21,7 +32,7 @@ describe("built CLI integration", () => {
   });
 
   it("returns a non-zero exit code and stderr for invalid input", async () => {
-    await expect(execFileAsync("node", [BUILT_CLI_PATH.pathname, "search"])).rejects.toMatchObject({
+    await expect(runCli("search")).rejects.toMatchObject({
       code: 1,
       stdout: "",
       stderr: "Missing required option: --name\n",
@@ -37,14 +48,7 @@ describe("built CLI integration", () => {
         res.end(JSON.stringify({ ok: true }));
       },
       async (baseUrl) => {
-        const { stdout, stderr } = await execFileAsync("node", [
-          BUILT_CLI_PATH.pathname,
-          "health",
-          "--base-url",
-          baseUrl,
-          "--timeout",
-          "2",
-        ]);
+        const { stdout, stderr } = await runCli("health", "--base-url", baseUrl, "--timeout", "2");
 
         expect(stderr).toBe("");
         expect(stdout).toBe('{\n  "ok": true\n}\n');
