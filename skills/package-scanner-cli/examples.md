@@ -12,7 +12,22 @@ For endpoint details and portable `curl` / Node snippets, see [reference.md](ref
 
 ## Example agent behavior
 
-### Full dependency scan
+### Lockfile scan
+
+User request:
+
+```text
+Check this pnpm-lock.yaml for security issues.
+```
+
+Expected behavior:
+
+1. Confirm it is acceptable to upload the lockfile to the public PackageScanner service.
+2. Send the file with `curl --data-binary` to `/ci/analyze/raw?manager=pnpm`. Do not read the lockfile into the conversation.
+3. Report the number of scanned packages (`summary.total`), malware count, vulnerability count, and `analysisId`.
+4. If the request failed, or `summary.vulnerabilityUncheckedCount` is above `0`, do not report the lockfile as clean.
+
+### Scan with `package.json` and metadata
 
 User request:
 

@@ -10,11 +10,12 @@ Security fixes are applied to the latest version on the default branch. Older sn
 
 - Provides a skill definition for agent-driven PackageScanner usage
 - Provides a small Node.js helper script that sends explicit requests to the public PackageScanner HTTP API
-- Documents portable fallback patterns using `curl` or inline Node.js
+- Documents lockfile scans with `curl`, and portable fallback patterns using `curl` or inline Node.js
 
 ## Data handling expectations
 
 - Full scans may upload a selected lockfile and optionally `package.json` to `https://www.package-scanner.dev/api`
+- Lockfile scans with `curl` send the selected lockfile, unchanged, to the same service. `curl` does not validate the filename, so the skill tells agents to send only supported lockfiles
 - Single-package lookups send only the package name and optional version
 - The helper must not read or transmit `.npmrc`, tokens, environment files, or private registry credentials unless a contributor intentionally changes the code to do so
 - The helper now validates analyze inputs and only accepts `package.json` plus supported lockfile basenames; it rejects sensitive filenames such as `.npmrc`, `.env*`, and `credentials.json`

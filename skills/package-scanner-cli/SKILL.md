@@ -1,6 +1,6 @@
 ---
 name: package-scanner-cli
-description: Scan npm dependencies through the public PackageScanner HTTP API. Prefer the local Node.js helper script when it exists in the current workspace, otherwise use raw HTTP calls. Use when the user asks to inspect package.json, package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, suspicious npm packages, supply-chain risk, malware hits, registry metadata, or dependency vulnerabilities.
+description: Scan npm dependencies through the public PackageScanner HTTP API. Send a lockfile directly with curl, and use the Node.js helper script or raw HTTP calls for package.json and registry metadata. Use when the user asks to inspect package.json, package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, suspicious npm packages, supply-chain risk, malware hits, registry metadata, or dependency vulnerabilities.
 ---
 
 # PackageScanner CLI
@@ -11,15 +11,24 @@ Use this skill for dependency security checks when the agent should work through
 
 ## Quick Start
 
-1. Use `analyze` for full manifest or lockfile scans.
+1. To scan a lockfile, send the file with `curl` (see [Lockfile scan](#lockfile-scan)). The response lists only the packages with findings, so it stays short.
 2. Use `search`, `metadata`, or `vulnerabilities` for a single package investigation.
 3. Prefer lockfile analysis over `package.json` analysis when a supported lockfile exists.
-4. If the helper exists in the workspace, prefer `node scripts/package_scanner.js` from the skill directory, or the repo path below when developing this repository.
+4. Use `analyze` only when `package.json` is part of the scan, for example for `--metadata-check`. If the helper exists in the workspace, prefer `node scripts/package_scanner.js` from the skill directory, or the repo path below when developing this repository.
 5. If the helper is not present, use the raw HTTP patterns in [reference.md](reference.md). Do not assume a repo-relative helper path after installation.
 
 ## Commands
 
-### Full scan (this repository clone)
+### Lockfile scan
+
+```bash
+curl -sS --fail-with-body --max-time 120 --data-binary "@pnpm-lock.yaml" \
+  "https://www.package-scanner.dev/api/ci/analyze/raw?manager=pnpm"
+```
+
+Set `manager` to match the file: `npm` for `package-lock.json`, `pnpm` for `pnpm-lock.yaml`, `yarn` for `yarn.lock`, `bun` for `bun.lock`. The limit is 4.5 MB.
+
+### Scan with `package.json` and metadata (this repository clone)
 
 ```bash
 node skills/package-scanner-cli/scripts/package_scanner.js analyze --lockfile pnpm-lock.yaml --package-json package.json --metadata-check
@@ -45,7 +54,8 @@ node scripts/package_scanner.js --help
 
 ### 1. Choose the smallest command
 
-- `analyze`: scan `package.json` and/or a lockfile
+- `curl` to `/ci/analyze/raw`: scan a lockfile
+- `analyze`: scan `package.json`, alone or with a lockfile
 - `search`: check known malware hits for a package name or version
 - `metadata`: inspect release freshness, license, and risk alerts
 - `vulnerabilities`: inspect published vulnerability hits
@@ -58,6 +68,7 @@ node scripts/package_scanner.js --help
 - `--package-json` only accepts files named `package.json`
 - Reject sensitive filenames such as `.npmrc`, `.env*`, and `credentials.json`
 - Do not use `bun.lockb`
+- `curl` does not check the filename as the helper does. Send only one of the supported lockfiles, unchanged
 - Pass `--metadata-check` only when `package.json` is available
 - For a full dependency scan, only send files after confirming it is acceptable to upload the manifest or lockfile to the public PackageScanner service
 
@@ -71,14 +82,16 @@ Always summarize:
 - How many packages could not be checked for vulnerabilities, if any
 - Whether metadata alerts were found
 - The most important risky package names and versions
-- The `analysisId` when `analyze` returned one
+- The `analysisId` when the scan returned one
 
 Zero vulnerability hits only means "none found" when every package was checked. Before you report a clean result, look for an incomplete check:
 
-- `analyze` / `report`: `summary.vulnerabilityUncheckedCount` is above `0`. The affected entries in `packages` have `vulnerabilityUnchecked: true`.
+- Lockfile scan / `analyze` / `report`: `summary.vulnerabilityUncheckedCount` is above `0`. In `analyze` and `report`, the affected entries in `packages` have `vulnerabilityUnchecked: true`. A lockfile scan leaves them out, so use `report` to get their names.
 - `vulnerabilities`: `status` is `lookup-failed` or `version-unresolved` instead of `ok`.
 
 In that case, do not call the packages safe or clean. Say how many could not be checked, still report the malware result and any hits that were returned, and suggest running the check again later (for `version-unresolved`, with an exact version). Re-opening the same `analysisId` does not repeat the check.
+
+After a lockfile scan, take the number of scanned packages from `summary.total`, not from the length of `packages`. An error response, such as `422` when no package was found, means that nothing was checked. It is not a clean result.
 
 ### 4. Execution rules
 
@@ -86,7 +99,8 @@ In that case, do not call the packages safe or clean. Say how many could not be 
 - **Installed skill directory:** `node scripts/package_scanner.js …` (keep sibling `.js` files in `scripts/` if the build emitted more than one file)
 - **No helper in workspace:** use the raw HTTP examples in [reference.md](reference.md)
 - For single-package lookups, prefer `curl` because it avoids creating temporary files
-- For full scans without the helper script, use a short inline Node.js snippet that reads the local lockfile and/or `package.json` and posts JSON to `POST /ci/analyze`
+- For lockfile scans, use `curl` even when the helper exists
+- For scans that include `package.json` without the helper script, use a short inline Node.js snippet that reads the local `package.json` and any lockfile and posts JSON to `POST /ci/analyze`
 
 ## Guardrails
 
