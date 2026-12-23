@@ -54,8 +54,9 @@ skills/
 
 ## Notes
 
-- The published skill is portable: it can use raw HTTP calls when the helper
-  script is not available at a repo-relative path.
+- The published skill is portable: it sends lockfiles directly with `curl`, and
+  can use raw HTTP calls for the rest when the helper script is not available at
+  a repo-relative path.
 - TypeScript source lives under `src/`, outside the published skill directory
   root that users copy.
 - The distributed helper is built into `skills/package-scanner-cli/scripts/`.

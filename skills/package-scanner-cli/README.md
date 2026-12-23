@@ -43,7 +43,7 @@ npx skills add . --skill package-scanner-cli --list
 
 - `src/` in the repository is the source of truth; `pnpm build` compiles it into `scripts/*.js`.
 - `scripts/package_scanner.js` is the CLI entry point. TypeScript may emit additional `scripts/*.js` modules; keep them together when copying or packaging the skill.
-- In arbitrary workspaces, `SKILL.md` and `reference.md` prefer raw HTTP or inline Node.js when the helper is not present next to the agent.
+- In arbitrary workspaces, `SKILL.md` and `reference.md` send lockfiles directly with `curl`. For scans that include `package.json`, they fall back to inline Node.js when the helper is not present next to the agent.
 
 ## Development
 

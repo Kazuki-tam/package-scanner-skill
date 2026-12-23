@@ -27,7 +27,14 @@ node skills/package-scanner-cli/scripts/package_scanner.js --help
 
 ## Commands
 
-### Analyze a lockfile or manifest
+### Analyze a lockfile
+
+```bash
+curl -sS --fail-with-body --max-time 120 --data-binary "@pnpm-lock.yaml" \
+  "https://www.package-scanner.dev/api/ci/analyze/raw?manager=pnpm"
+```
+
+### Analyze `package.json`, alone or with a lockfile
 
 ```bash
 node skills/package-scanner-cli/scripts/package_scanner.js analyze \
@@ -60,7 +67,7 @@ curl -fsS "https://www.package-scanner.dev/api/package/vulnerabilities?name=loda
 curl -fsS "https://www.package-scanner.dev/api/report/an_example123"
 ```
 
-### Analyze a lockfile or manifest without the helper script
+### Analyze `package.json` without the helper script
 
 ```bash
 node - <<'JS'
@@ -110,7 +117,39 @@ JS
 - `GET /package/metadata?name=<pkg>&version=<ver>`
 - `GET /package/vulnerabilities?name=<pkg>&version=<ver>`
 - `GET /report/<analysisId>`
+- `POST /ci/analyze/raw?manager=<npm|pnpm|yarn|bun>`
 - `POST /ci/analyze`
+
+## `POST /ci/analyze/raw`
+
+The request body is the lockfile itself, unchanged. Use `--data-binary`, because `--data` removes line breaks. `manager` is required.
+
+```json
+{
+  "analysisId": "an_example123",
+  "status": "completed",
+  "summary": { "total": 357, "malwareCount": 0, "vulnerabilityCount": 1 },
+  "packages": [
+    { "name": "lodash", "version": "4.17.20", "type": "indirect", "dependencyPath": [] }
+  ],
+  "malware": [],
+  "vulnerabilities": [
+    { "packageName": "lodash", "version": "4.17.20", "vulnId": "GHSA-35jh-r3h4-6jhm" }
+  ],
+  "omittedPackageCount": 356
+}
+```
+
+- `packages` lists only the packages with a malware or vulnerability finding. `omittedPackageCount` is the number left out.
+- `GET /report/<analysisId>` returns the full package list for about 30 minutes.
+- It does not accept `package.json` or run the metadata check. Use `POST /ci/analyze` for those.
+- `yarn.lock` does not record which packages are direct dependencies. Use `POST /ci/analyze` with `package.json` when that matters.
+
+Errors, none of which is a clean result:
+
+- `400`: the body is empty, `manager` is missing or unknown, or the lockfile could not be read.
+- `413`: the file is larger than 4.5 MB.
+- `422`: no package was found, so nothing was checked. Check `manager`, and that the file was sent unchanged.
 
 ## `POST /ci/analyze` body
 
@@ -162,7 +201,8 @@ Vulnerability data comes from OSV. When OSV does not respond, the API still retu
 
 - `summary.vulnerabilityUncheckedCount`: number of packages OSV gave no answer for. Omitted when every package was checked.
 - `packages[].vulnerabilityUnchecked`: `true` on each affected package, otherwise omitted.
-- A stored report keeps the result of its original scan. Run `POST /ci/analyze` again to repeat the check.
+- `POST /ci/analyze/raw` returns the same count, but not the affected packages. Get them from `GET /report/<analysisId>`.
+- A stored report keeps the result of its original scan. Scan the lockfile again to repeat the check.
 
 `GET /package/vulnerabilities` returns a `status`:
 
