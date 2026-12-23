@@ -51,10 +51,11 @@ curl -sS --fail-with-body --max-time 120 \
   "https://www.package-scanner.dev/api/report/an_example123/install-size?limit=10"
 ```
 
-For `yarn.lock`, and for `package-lock.json` from npm 6 or older, the direct dependencies are guessed unless `package.json` comes with the file. Use `analyze` with both files and read `installSize` in the response:
+For `yarn.lock`, and for `package-lock.json` from npm 6 or older, the direct dependencies are guessed unless `package.json` comes with the file. Use `analyze` with both files. Its response lists every package, so keep only the parts you need:
 
 ```bash
-node skills/package-scanner-cli/scripts/package_scanner.js analyze --lockfile yarn.lock --package-json package.json --install-size
+node skills/package-scanner-cli/scripts/package_scanner.js analyze --lockfile yarn.lock --package-json package.json --install-size \
+  | node -p 'const { summary, malware, installSize } = JSON.parse(fs.readFileSync(0)); JSON.stringify({ summary, malware, installSize }, null, 2)'
 ```
 
 ### Installed skill copy

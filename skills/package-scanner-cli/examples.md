@@ -73,7 +73,7 @@ Expected behavior:
 3. Request `/report/<analysisId>/install-size`.
 4. List the dependencies with the most `freedBytes`. Leave out those with `neededByOthers: true`, since removing one alone frees nothing.
 5. Say that the sizes are unpacked sizes on disk, not the size of a browser bundle.
-6. If `unansweredCount` is above `0`, say that the total is too low.
+6. If `unansweredCount` is above `0`, say that the total is too low. If `directDependenciesGuessed` is `true`, call the savings an estimate.
 
 ### Re-open a report
 

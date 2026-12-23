@@ -231,7 +231,7 @@ Rules:
 - `includesTransitive` is `false` when only a `package.json` was analyzed. The total then covers the direct dependencies alone.
 - `directDependenciesGuessed` is `true` when the lockfile does not name its direct dependencies (`yarn.lock`, and `package-lock.json` from npm 6 or older) and no `package.json` came with it. A direct dependency that others need as well is then missing from the list, so `freedBytes` is an estimate. Use `POST /ci/analyze` with both files instead.
 - `platformSpecific` counts every OS and CPU build in the lockfile. Only the ones for the system at hand get installed, so they are in no total.
-- `unrecordedCount`: the registry has no size for these, for example private packages, git dependencies and very old releases.
+- `unrecordedCount`: the registry has no size for these, for example private packages, git dependencies and very old releases. A direct dependency of which no size is known is not in `dependencies`.
 - `unansweredCount`: the registry did not answer in time. The total is too low. The same request again fills the gap.
 
 `GET /package/metadata` returns `unpackedSize` (bytes) and `fileCount` of the package itself, without its dependencies. Either is `null` when the registry has no record.
