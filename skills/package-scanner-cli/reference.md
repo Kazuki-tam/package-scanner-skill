@@ -67,6 +67,13 @@ curl -fsS "https://www.package-scanner.dev/api/package/vulnerabilities?name=loda
 curl -fsS "https://www.package-scanner.dev/api/report/an_example123"
 ```
 
+### Measure the install size
+
+```bash
+curl -sS --fail-with-body --max-time 120 \
+  "https://www.package-scanner.dev/api/report/an_example123/install-size?limit=10"
+```
+
 ### Analyze `package.json` without the helper script
 
 ```bash
@@ -117,6 +124,7 @@ JS
 - `GET /package/metadata?name=<pkg>&version=<ver>`
 - `GET /package/vulnerabilities?name=<pkg>&version=<ver>`
 - `GET /report/<analysisId>`
+- `GET /report/<analysisId>/install-size?limit=<1-100>`
 - `POST /ci/analyze/raw?manager=<npm|pnpm|yarn|bun>`
 - `POST /ci/analyze`
 
@@ -159,7 +167,8 @@ Errors, none of which is a clean result:
   "manager": "npm",
   "packageJsonContent": "...optional...",
   "options": {
-    "enableMetadataCheck": true
+    "enableMetadataCheck": true,
+    "enableInstallSize": true
   }
 }
 ```
@@ -169,10 +178,63 @@ Rules:
 - At least one of `lockfileContent` or `packageJsonContent` is required.
 - `manager` is required when `lockfileContent` is present.
 - `enableMetadataCheck` requires `packageJsonContent`.
+- `enableInstallSize` adds `installSize` to the response, with the 10 heaviest direct dependencies. This endpoint stores no report, so its `analysisId` does not work with `GET /report/<analysisId>`.
 - Helper CLI validation accepts only `package.json` for `--package-json`.
 - Helper CLI validation accepts only `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, or `bun.lock` for `--lockfile`.
 - Helper CLI validation rejects sensitive filenames such as `.npmrc`, `.env*`, and `credentials.json`.
 - `bun.lockb` is not supported.
+
+## Install size
+
+`GET /report/<analysisId>/install-size` takes the `analysisId` of a lockfile scan (`POST /ci/analyze/raw`), for about 30 minutes after it. `limit` is the number of dependencies to list, 10 by default. `POST /ci/analyze` returns the same data as `installSize`, without `analysisId`.
+
+```json
+{
+  "analysisId": "an_example123",
+  "totalBytes": 436000000,
+  "packageCount": 357,
+  "includesTransitive": true,
+  "directDependenciesGuessed": false,
+  "dependencies": [
+    {
+      "name": "next",
+      "version": "16.0.0",
+      "isDev": false,
+      "neededByOthers": false,
+      "freedBytes": 210000000,
+      "bytes": 210000000,
+      "packageCount": 12,
+      "heaviestPackages": [{ "name": "next", "version": "16.0.0", "bytes": 190000000 }],
+      "platformSpecific": { "packageCount": 24, "bytes": 800000000 },
+      "unmeasuredCount": 0
+    }
+  ],
+  "omittedDependencyCount": 41,
+  "sharedBySeveral": {
+    "bytes": 60000000,
+    "packageCount": 120,
+    "heaviestPackages": [],
+    "platformSpecific": { "packageCount": 0, "bytes": 0 },
+    "unmeasuredCount": 0
+  },
+  "unknownOrigin": null,
+  "platformSpecific": { "packageCount": 60, "bytes": 1200000000 },
+  "unrecordedCount": 2,
+  "unansweredCount": 0
+}
+```
+
+- All sizes are unpacked bytes as the npm registry records them. They say nothing about a browser bundle.
+- `dependencies` are the direct dependencies, heaviest first, each with the packages that only it brings in. `freedBytes` is what removing it frees, `0` when `neededByOthers` is `true`.
+- `sharedBySeveral` holds what two or more direct dependencies bring in. Removing one of them frees none of it.
+- `unknownOrigin` holds what the lockfile does not trace back to a direct dependency.
+- `includesTransitive` is `false` when only a `package.json` was analyzed. The total then covers the direct dependencies alone.
+- `directDependenciesGuessed` is `true` when the lockfile does not name its direct dependencies (`yarn.lock`, and `package-lock.json` from npm 6 or older) and no `package.json` came with it. A direct dependency that others need as well is then missing from the list, so `freedBytes` is an estimate. Use `POST /ci/analyze` with both files instead.
+- `platformSpecific` counts every OS and CPU build in the lockfile. Only the ones for the system at hand get installed, so they are in no total.
+- `unrecordedCount`: the registry has no size for these, for example private packages, git dependencies and very old releases. A direct dependency of which no size is known is not in `dependencies`.
+- `unansweredCount`: the registry did not answer in time. The total is too low. The same request again fills the gap.
+
+`GET /package/metadata` returns `unpackedSize` (bytes) and `fileCount` of the package itself, without its dependencies. Either is `null` when the registry has no record.
 
 ## Incomplete vulnerability checks
 

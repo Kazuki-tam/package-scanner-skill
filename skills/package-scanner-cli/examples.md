@@ -9,6 +9,7 @@ For endpoint details and portable `curl` / Node snippets, see [reference.md](ref
 - "Is `event-stream@3.3.6` flagged as malware?"
 - "Look up this npm package for vulnerabilities or suspicious release timing"
 - "Check supply-chain risk with the CLI"
+- "Which dependencies make `node_modules` so heavy?"
 
 ## Example agent behavior
 
@@ -56,6 +57,23 @@ Expected behavior:
 1. Run `search --name ua-parser-js`.
 2. If the user wants more context, run `metadata` and `vulnerabilities`.
 3. Explain the result in plain language.
+
+### Install size
+
+User request:
+
+```text
+Which dependency would free the most space if I removed it?
+```
+
+Expected behavior:
+
+1. Confirm it is acceptable to upload the lockfile to the public PackageScanner service.
+2. Send the lockfile with `curl --data-binary` to `/ci/analyze/raw`, and keep the `analysisId`. For `yarn.lock`, run `analyze --install-size` with `package.json` instead.
+3. Request `/report/<analysisId>/install-size`.
+4. List the dependencies with the most `freedBytes`. Leave out those with `neededByOthers: true`, since removing one alone frees nothing.
+5. Say that the sizes are unpacked sizes on disk, not the size of a browser bundle.
+6. If `unansweredCount` is above `0`, say that the total is too low. If `directDependenciesGuessed` is `true`, call the savings an estimate.
 
 ### Re-open a report
 

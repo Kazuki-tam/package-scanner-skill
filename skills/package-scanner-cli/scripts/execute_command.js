@@ -49,6 +49,15 @@ function createReportHandler() {
         await fetchAndPrintJson("GET", url, context, { timeout });
     };
 }
+function createInstallSizeHandler() {
+    return async ({ baseUrl, context, options, timeout }) => {
+        const analysisId = encodeURIComponent((0, options_1.requireOption)(options, "analysisId"));
+        const url = (0, url_1.buildUrl)(baseUrl, `/report/${analysisId}/install-size`, {
+            limit: getOptionalString(options.limit),
+        });
+        await fetchAndPrintJson("GET", url, context, { timeout });
+    };
+}
 function createAnalyzeHandler() {
     return async ({ baseUrl, context, options, timeout }) => {
         const url = (0, url_1.buildUrl)(baseUrl, "/ci/analyze");
@@ -62,6 +71,7 @@ const COMMAND_HANDLERS = {
     metadata: createNamedPackageHandler("/package/metadata"),
     vulnerabilities: createNamedPackageHandler("/package/vulnerabilities"),
     report: createReportHandler(),
+    "install-size": createInstallSizeHandler(),
     analyze: createAnalyzeHandler(),
 };
 async function executeCommand(argv, contextOverrides = {}) {

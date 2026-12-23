@@ -23,6 +23,13 @@ describe("parseArgv", () => {
     });
   });
 
+  it("reads flags without a value, wherever they stand", () => {
+    expect(parseArgv(["analyze", "--install-size", "--package-json", "package.json"])).toEqual({
+      command: "analyze",
+      options: { installSize: true, packageJson: "package.json" },
+    });
+  });
+
   it("returns help for empty input and explicit help flags", () => {
     expect(parseArgv([])).toEqual({ help: true });
     expect(parseArgv(["-h"])).toEqual({ help: true });

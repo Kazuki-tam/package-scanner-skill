@@ -64,6 +64,20 @@ describe("executeCommand", () => {
       "https://www.package-scanner.dev/api/report/abc123",
       { timeout: 120 },
     ],
+    [
+      "install-size",
+      ["install-size", "--analysis-id", "abc123"],
+      "GET",
+      "https://www.package-scanner.dev/api/report/abc123/install-size",
+      { timeout: 120 },
+    ],
+    [
+      "install-size with a limit",
+      ["install-size", "--analysis-id", "abc123", "--limit", "5"],
+      "GET",
+      "https://www.package-scanner.dev/api/report/abc123/install-size?limit=5",
+      { timeout: 120 },
+    ],
   ])("dispatches the %s command", async (_label, argv, method, url, options) => {
     const writeStdout = vi.fn();
     const requestJsonMock = vi.fn().mockResolvedValue({ ok: true });
@@ -108,5 +122,8 @@ describe("executeCommand", () => {
       "Unknown command: unknown-command",
     );
     await expect(executeCommand(["search"])).rejects.toThrow("Missing required option: --name");
+    await expect(executeCommand(["install-size"])).rejects.toThrow(
+      "Missing required option: --analysis-id",
+    );
   });
 });

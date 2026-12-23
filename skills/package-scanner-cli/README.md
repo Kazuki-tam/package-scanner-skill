@@ -101,6 +101,7 @@ package-scanner-skill/
 - The helper rejects sensitive filenames such as `.npmrc`, `.env*`, and `credentials.json`.
 - Never send `.npmrc`, access tokens, private registry credentials, or environment files.
 - Full scans upload manifest content to the public PackageScanner API, so confirm before scanning private repositories.
+- The install size check makes PackageScanner send the names and versions of all scanned packages, private ones included, to the public npm registry. It runs only when you ask for it.
 - Scan results are indicators, not proof of compromise.
 
 ## Publish checklist

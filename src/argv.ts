@@ -1,6 +1,9 @@
 import { fail } from "./cli_error";
 import type { CommandOptions, ParsedArgv } from "./types";
 
+/** Options that take no value. */
+const FLAGS: ReadonlySet<string> = new Set(["metadata-check", "install-size"]);
+
 export function parseArgv(argv: string[]): ParsedArgv {
   const args = [...argv];
 
@@ -24,8 +27,10 @@ export function parseArgv(argv: string[]): ParsedArgv {
 
     const key = token.slice(2);
 
-    if (key === "metadata-check") {
-      options.metadataCheck = true;
+    const normalizedKey = key.replace(/-([a-z])/g, (_match, char: string) => char.toUpperCase());
+
+    if (FLAGS.has(key)) {
+      options[normalizedKey] = true;
       continue;
     }
 
@@ -34,7 +39,6 @@ export function parseArgv(argv: string[]): ParsedArgv {
       fail(`Missing value for --${key}`);
     }
 
-    const normalizedKey = key.replace(/-([a-z])/g, (_match, char: string) => char.toUpperCase());
     options[normalizedKey] = next;
     index += 1;
   }

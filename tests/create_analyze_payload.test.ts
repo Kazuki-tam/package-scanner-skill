@@ -26,6 +26,22 @@ describe("createAnalyzePayload", () => {
     });
   });
 
+  it("asks for the install size, with a lockfile alone too", () => {
+    const read = () => "content";
+
+    expect(createAnalyzePayload({ lockfile: "bun.lock", installSize: true }, read)).toEqual({
+      lockfileContent: "content",
+      manager: "bun",
+      options: { enableInstallSize: true },
+    });
+    expect(
+      createAnalyzePayload(
+        { packageJson: "package.json", installSize: true, metadataCheck: true },
+        read,
+      ).options,
+    ).toEqual({ enableMetadataCheck: true, enableInstallSize: true });
+  });
+
   it("allows package-json only payloads", () => {
     expect(
       createAnalyzePayload(
