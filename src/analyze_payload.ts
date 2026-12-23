@@ -104,8 +104,11 @@ export function createAnalyzePayload(
     payload.packageJsonContent = readTextFn(packageJson);
   }
 
-  if (options.metadataCheck) {
-    payload.options = { enableMetadataCheck: true };
+  if (options.metadataCheck || options.installSize) {
+    payload.options = {
+      ...(options.metadataCheck ? { enableMetadataCheck: true } : {}),
+      ...(options.installSize ? { enableInstallSize: true } : {}),
+    };
   }
 
   return payload;

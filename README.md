@@ -4,7 +4,8 @@ Public `skills` ecosystem repository for `package-scanner-cli`.
 
 This skill helps coding agents use the public PackageScanner service to scan npm
 manifests and lockfiles, search packages for malware history, inspect registry
-metadata signals, and check published vulnerabilities.
+metadata signals, check published vulnerabilities, and find the dependencies that
+make an install heavy.
 
 ## Install with `skills`
 
@@ -74,6 +75,9 @@ you pass to the public API. The helper only accepts `package.json` for
 `bun.lock` for `--lockfile`, and it rejects `.npmrc`, `.env*`, and similar
 sensitive filenames. For details and how to report vulnerabilities, see
 [SECURITY.md](SECURITY.md).
+
+The install size check sends no further files. The service looks up the size of
+each scanned package in the public npm registry, by name and version.
 
 ## Local validation
 

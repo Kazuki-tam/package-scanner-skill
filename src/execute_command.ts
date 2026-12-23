@@ -78,6 +78,16 @@ function createReportHandler(): CommandHandler {
   };
 }
 
+function createInstallSizeHandler(): CommandHandler {
+  return async ({ baseUrl, context, options, timeout }) => {
+    const analysisId = encodeURIComponent(requireOption(options, "analysisId"));
+    const url = buildUrl(baseUrl, `/report/${analysisId}/install-size`, {
+      limit: getOptionalString(options.limit),
+    });
+    await fetchAndPrintJson("GET", url, context, { timeout });
+  };
+}
+
 function createAnalyzeHandler(): CommandHandler {
   return async ({ baseUrl, context, options, timeout }) => {
     const url = buildUrl(baseUrl, "/ci/analyze");
@@ -92,6 +102,7 @@ const COMMAND_HANDLERS: Record<string, CommandHandler> = {
   metadata: createNamedPackageHandler("/package/metadata"),
   vulnerabilities: createNamedPackageHandler("/package/vulnerabilities"),
   report: createReportHandler(),
+  "install-size": createInstallSizeHandler(),
   analyze: createAnalyzeHandler(),
 };
 

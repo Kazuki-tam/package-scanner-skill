@@ -1,13 +1,13 @@
 ---
 name: package-scanner-cli
-description: Scan npm dependencies through the public PackageScanner HTTP API. Send a lockfile directly with curl, and use the Node.js helper script or raw HTTP calls for package.json and registry metadata. Use when the user asks to inspect package.json, package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, suspicious npm packages, supply-chain risk, malware hits, registry metadata, or dependency vulnerabilities.
+description: Scan npm dependencies through the public PackageScanner HTTP API. Send a lockfile directly with curl, and use the Node.js helper script or raw HTTP calls for package.json and registry metadata. Use when the user asks to inspect package.json, package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, suspicious npm packages, supply-chain risk, malware hits, registry metadata, or dependency vulnerabilities, or asks which npm dependencies make node_modules or the install size heavy.
 ---
 
 # PackageScanner CLI
 
 ## Purpose
 
-Use this skill for dependency security checks when the agent should work through shell commands and the public PackageScanner HTTP API, not MCP.
+Use this skill for dependency security checks, and to find what makes an install heavy, when the agent should work through shell commands and the public PackageScanner HTTP API, not MCP.
 
 ## Quick Start
 
@@ -42,6 +42,21 @@ node skills/package-scanner-cli/scripts/package_scanner.js metadata --name react
 node skills/package-scanner-cli/scripts/package_scanner.js vulnerabilities --name lodash --version 4.17.20
 ```
 
+### Install size
+
+Scan the lockfile first, then pass its `analysisId`:
+
+```bash
+curl -sS --fail-with-body --max-time 120 \
+  "https://www.package-scanner.dev/api/report/an_example123/install-size?limit=10"
+```
+
+For `yarn.lock`, and for `package-lock.json` from npm 6 or older, the direct dependencies are guessed unless `package.json` comes with the file. Use `analyze` with both files and read `installSize` in the response:
+
+```bash
+node skills/package-scanner-cli/scripts/package_scanner.js analyze --lockfile yarn.lock --package-json package.json --install-size
+```
+
 ### Installed skill copy
 
 From the directory that contains `SKILL.md` and `scripts/`:
@@ -57,9 +72,10 @@ node scripts/package_scanner.js --help
 - `curl` to `/ci/analyze/raw`: scan a lockfile
 - `analyze`: scan `package.json`, alone or with a lockfile
 - `search`: check known malware hits for a package name or version
-- `metadata`: inspect release freshness, license, and risk alerts
+- `metadata`: inspect release freshness, license, risk alerts, and the unpacked size of the package itself
 - `vulnerabilities`: inspect published vulnerability hits
 - `report`: re-open an existing `analysisId`
+- `install-size`: list the heaviest direct dependencies of an `analysisId` from a lockfile scan
 - `health`: verify the hosted API is reachable
 
 ### 2. Input rules
@@ -93,6 +109,16 @@ In that case, do not call the packages safe or clean. Say how many could not be 
 
 After a lockfile scan, take the number of scanned packages from `summary.total`, not from the length of `packages`. An error response, such as `422` when no package was found, means that nothing was checked. It is not a clean result.
 
+For an install size question, answer that question and leave the security summary out unless there are findings:
+
+- Give `totalBytes`, then the heaviest `dependencies` with their `freedBytes`, which is what removing that one dependency frees.
+- `neededByOthers: true` means that removing the dependency alone frees nothing. Do not suggest it as a saving.
+- Say that these are unpacked sizes on disk, not the size of a browser bundle. A heavy package can add nothing to a bundle.
+- When `directDependenciesGuessed` is `true`, call the savings an estimate.
+- OS and CPU specific packages are not in the totals. Mention `platformSpecific` when it is large.
+- When `unansweredCount` is above `0`, the total is too low. Say so, and ask again to fill the gap.
+- A size is not a risk. Before you suggest removing a dependency, check in the code whether it is used.
+
 ### 4. Execution rules
 
 - **This repository clone:** `node skills/package-scanner-cli/scripts/package_scanner.js …`
@@ -105,6 +131,7 @@ After a lockfile scan, take the number of scanned packages from `summary.total`,
 ## Guardrails
 
 - The hosted API is public. If the repository looks sensitive, confirm before sending private manifests or lockfiles.
+- The install size check makes the service send all package names and versions, private ones included, to the public npm registry. Run it only when the user asks about size.
 - Never send `.npmrc`, auth tokens, environment files, or registry credentials.
 - Treat the output as a strong signal, not irreversible proof of compromise.
 - Do not claim a package is compromised unless the response actually contains malware or vulnerability findings.

@@ -17,7 +17,8 @@ Commands:
   metadata --name <package> [--version <version>]
   vulnerabilities --name <package> [--version <version>]
   report --analysis-id <id>
-  analyze [--lockfile <path>] [--package-json <path>] [--manager <npm|pnpm|yarn|bun>] [--metadata-check]
+  install-size --analysis-id <id> [--limit <1-100>]
+  analyze [--lockfile <path>] [--package-json <path>] [--manager <npm|pnpm|yarn|bun>] [--metadata-check] [--install-size]
 
 Common options:
   --base-url <url>   PackageScanner API base URL
