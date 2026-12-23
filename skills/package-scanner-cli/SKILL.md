@@ -68,9 +68,17 @@ Always summarize:
 - What was scanned
 - Whether malware hits were found
 - Whether vulnerability hits were found
+- How many packages could not be checked for vulnerabilities, if any
 - Whether metadata alerts were found
 - The most important risky package names and versions
 - The `analysisId` when `analyze` returned one
+
+Zero vulnerability hits only means "none found" when every package was checked. Before you report a clean result, look for an incomplete check:
+
+- `analyze` / `report`: `summary.vulnerabilityUncheckedCount` is above `0`. The affected entries in `packages` have `vulnerabilityUnchecked: true`.
+- `vulnerabilities`: `status` is `lookup-failed` or `version-unresolved` instead of `ok`.
+
+In that case, do not call the packages safe or clean. Say how many could not be checked, still report the malware result and any hits that were returned, and suggest running the check again later (for `version-unresolved`, with an exact version). Re-opening the same `analysisId` does not repeat the check.
 
 ### 4. Execution rules
 
@@ -86,5 +94,6 @@ Always summarize:
 - Never send `.npmrc`, auth tokens, environment files, or registry credentials.
 - Treat the output as a strong signal, not irreversible proof of compromise.
 - Do not claim a package is compromised unless the response actually contains malware or vulnerability findings.
+- Do not claim a package or project is clean when the vulnerability check was incomplete (see Reporting rules).
 - If the helper script is unavailable, fall back to the raw HTTP examples in [reference.md](reference.md).
 - For installation and extraction guidance, see [README.md](README.md). For example prompts, see [examples.md](examples.md).
