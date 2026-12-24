@@ -74,7 +74,9 @@ Summary: the helper uses only Node.js stdlib; full scans upload selected files
 you pass to the public API. The helper only accepts `package.json` for
 `--package-json` and `package-lock.json` / `pnpm-lock.yaml` / `yarn.lock` /
 `bun.lock` for `--lockfile`, and it rejects `.npmrc`, `.env*`, and similar
-sensitive filenames. Scans with `curl` can also send a Dockerfile and `.nvmrc` or
+sensitive filenames. It refuses a symbolic link that leads to a file with another
+name, and a `--base-url` that is not HTTPS (plain HTTP is accepted only for
+localhost). Scans with `curl` can also send a Dockerfile and `.nvmrc` or
 `.node-version`, without a filename check. For details and how to report
 vulnerabilities, see [SECURITY.md](SECURITY.md).
 

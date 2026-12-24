@@ -20,6 +20,8 @@ Security fixes are applied to the latest version on the default branch. Older sn
 - The install size check (`install-size`, `analyze --install-size`) sends no further files. PackageScanner then asks the public npm registry for the size of each scanned package, which sends the names and versions of all packages, private ones included, to the registry
 - The helper must not read or transmit `.npmrc`, tokens, environment files, or private registry credentials unless a contributor intentionally changes the code to do so
 - The helper now validates analyze inputs and only accepts `package.json` plus supported lockfile basenames; it rejects sensitive filenames such as `.npmrc`, `.env*`, and `credentials.json`
+- The helper follows symbolic links before it reads a file, and refuses a link that leads to a file with another name, so a link named `package.json` cannot send an `.npmrc`
+- `--base-url` must use HTTPS; plain HTTP is accepted only for `localhost`, `127.0.0.1`, and `[::1]`, and a URL with credentials is refused
 
 ## Security boundaries
 

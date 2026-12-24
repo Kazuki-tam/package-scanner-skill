@@ -19,8 +19,34 @@ export function getTimeout(value: string | boolean | undefined): number {
   return parsed;
 }
 
+const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * The files of a project are sent to this address, so it must be encrypted. Plain HTTP is left
+ * for a server on the same machine.
+ */
 export function getBaseUrl(value: string | boolean | undefined): string {
-  return typeof value === "string" && value ? value : DEFAULT_BASE_URL;
+  if (typeof value !== "string" || !value) {
+    return DEFAULT_BASE_URL;
+  }
+
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    fail("--base-url must be a valid URL");
+  }
+
+  const isLoopbackHttp = url.protocol === "http:" && LOOPBACK_HOSTNAMES.has(url.hostname);
+  if (url.protocol !== "https:" && !isLoopbackHttp) {
+    fail("--base-url must use HTTPS. Plain HTTP is only accepted for localhost.");
+  }
+
+  if (url.username || url.password) {
+    fail("--base-url must not include credentials");
+  }
+
+  return value;
 }
 
 export function requireOption(options: CommandOptions, name: string): string {

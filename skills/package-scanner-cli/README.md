@@ -99,6 +99,7 @@ package-scanner-skill/
 - `--package-json` only accepts files named `package.json`.
 - `--lockfile` only accepts `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, or `bun.lock`.
 - The helper rejects sensitive filenames such as `.npmrc`, `.env*`, and `credentials.json`.
+- The helper refuses a symbolic link that leads to a file with another name, and a `--base-url` that is not HTTPS (plain HTTP is accepted only for localhost).
 - `curl` sends whatever file it is given. The skill tells agents to send only a supported lockfile, `package.json`, a Dockerfile without secrets, and `.nvmrc` or `.node-version`.
 - Never send `.npmrc`, access tokens, private registry credentials, or environment files.
 - Full scans upload the content of the selected files to the public PackageScanner API, so confirm before scanning private repositories.

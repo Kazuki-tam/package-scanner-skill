@@ -40,10 +40,19 @@ function validateAnalyzeBasename(optionName, fileName) {
         (0, cli_error_1.fail)(getInvalidAnalyzeBasenameMessage(optionName));
     }
 }
-function validateAnalyzeFilePath(optionName, filePath) {
-    validateAnalyzeBasename(optionName, node_path_1.default.basename(filePath));
+/**
+ * The name is checked again on the file that is read. Otherwise a link named package.json could
+ * send any file it points to, such as an .npmrc.
+ */
+function validateAnalyzeFilePath(optionName, filePath, resolveRealPathFn) {
+    const fileName = node_path_1.default.basename(filePath);
+    validateAnalyzeBasename(optionName, fileName);
+    const realFileName = node_path_1.default.basename(resolveRealPathFn(filePath));
+    if (realFileName !== fileName) {
+        (0, cli_error_1.fail)(`Refusing to send a file via ${optionName} that is a link to a file with another name: ${fileName} -> ${realFileName}`);
+    }
 }
-function createAnalyzePayload(options, readTextFn = read_text_1.readText) {
+function createAnalyzePayload(options, readTextFn = read_text_1.readText, resolveRealPathFn = read_text_1.resolveRealPath) {
     const lockfile = typeof options.lockfile === "string" ? options.lockfile : undefined;
     const packageJson = typeof options.packageJson === "string" ? options.packageJson : undefined;
     const explicitManager = typeof options.manager === "string" ? options.manager : undefined;
@@ -52,10 +61,10 @@ function createAnalyzePayload(options, readTextFn = read_text_1.readText) {
         (0, cli_error_1.fail)("Provide --lockfile and/or --package-json.");
     }
     if (lockfile) {
-        validateAnalyzeFilePath("--lockfile", lockfile);
+        validateAnalyzeFilePath("--lockfile", lockfile, resolveRealPathFn);
     }
     if (packageJson) {
-        validateAnalyzeFilePath("--package-json", packageJson);
+        validateAnalyzeFilePath("--package-json", packageJson, resolveRealPathFn);
     }
     if (lockfile && !manager) {
         (0, cli_error_1.fail)("Could not infer package manager. Pass --manager explicitly.");

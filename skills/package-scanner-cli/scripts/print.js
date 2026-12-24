@@ -21,7 +21,7 @@ Commands:
   analyze [--lockfile <path>] [--package-json <path>] [--manager <npm|pnpm|yarn|bun>] [--metadata-check] [--install-size]
 
 Common options:
-  --base-url <url>   PackageScanner API base URL
+  --base-url <url>   PackageScanner API base URL (HTTPS, or HTTP on localhost)
   --timeout <secs>   Request timeout in seconds (default: 120)
   --help             Show this message
 `;
