@@ -45,7 +45,8 @@ function createNamedPackageHandler(pathname) {
 }
 function createReportHandler() {
     return async ({ baseUrl, context, options, timeout }) => {
-        const url = (0, url_1.buildUrl)(baseUrl, `/report/${(0, options_1.requireOption)(options, "analysisId")}`);
+        const analysisId = encodeURIComponent((0, options_1.requireOption)(options, "analysisId"));
+        const url = (0, url_1.buildUrl)(baseUrl, `/report/${analysisId}`);
         await fetchAndPrintJson("GET", url, context, { timeout });
     };
 }

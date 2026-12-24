@@ -65,6 +65,13 @@ describe("executeCommand", () => {
       { timeout: 120 },
     ],
     [
+      "report with an ID that is no ID",
+      ["report", "--analysis-id", "../malware-db?x=1"],
+      "GET",
+      "https://www.package-scanner.dev/api/report/..%2Fmalware-db%3Fx%3D1",
+      { timeout: 120 },
+    ],
+    [
       "install-size",
       ["install-size", "--analysis-id", "abc123"],
       "GET",
