@@ -245,6 +245,7 @@ Rules:
 - Helper CLI validation accepts only `package.json` for `--package-json`.
 - Helper CLI validation accepts only `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, or `bun.lock` for `--lockfile`.
 - Helper CLI validation rejects sensitive filenames such as `.npmrc`, `.env*`, and `credentials.json`.
+- The helper refuses a symbolic link that leads to a file with another name, and a `--base-url` that is not HTTPS (plain HTTP is accepted only for localhost).
 - `bun.lockb` is not supported.
 
 ## Install size

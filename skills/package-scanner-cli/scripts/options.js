@@ -18,8 +18,30 @@ function getTimeout(value) {
     }
     return parsed;
 }
+const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+/**
+ * The files of a project are sent to this address, so it must be encrypted. Plain HTTP is left
+ * for a server on the same machine.
+ */
 function getBaseUrl(value) {
-    return typeof value === "string" && value ? value : constants_1.DEFAULT_BASE_URL;
+    if (typeof value !== "string" || !value) {
+        return constants_1.DEFAULT_BASE_URL;
+    }
+    let url;
+    try {
+        url = new URL(value);
+    }
+    catch {
+        (0, cli_error_1.fail)("--base-url must be a valid URL");
+    }
+    const isLoopbackHttp = url.protocol === "http:" && LOOPBACK_HOSTNAMES.has(url.hostname);
+    if (url.protocol !== "https:" && !isLoopbackHttp) {
+        (0, cli_error_1.fail)("--base-url must use HTTPS. Plain HTTP is only accepted for localhost.");
+    }
+    if (url.username || url.password) {
+        (0, cli_error_1.fail)("--base-url must not include credentials");
+    }
+    return value;
 }
 function requireOption(options, name) {
     const value = options[name];

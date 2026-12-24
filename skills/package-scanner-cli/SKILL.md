@@ -88,6 +88,7 @@ node scripts/package_scanner.js --help
 - Supported lockfiles: `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`
 - `--package-json` only accepts files named `package.json`
 - Reject sensitive filenames such as `.npmrc`, `.env*`, and `credentials.json`
+- Reject a symbolic link that leads to a file with another name, and a `--base-url` that is not HTTPS (plain HTTP is accepted only for localhost)
 - Do not use `bun.lockb`
 - `curl` does not check the filename as the helper does. Send only a supported lockfile, `package.json`, a Dockerfile, and `.nvmrc` or `.node-version`, all unchanged
 - Before you send a Dockerfile, check that it contains no secrets, for example in `ENV` or `ARG`

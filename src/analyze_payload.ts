@@ -9,8 +9,8 @@ import {
   SUPPORTED_LOCKFILE_NAMES,
 } from "./constants";
 import { fail } from "./cli_error";
-import { readText } from "./read_text";
-import type { CommandOptions, JsonObject, ReadTextFn } from "./types";
+import { readText, resolveRealPath } from "./read_text";
+import type { CommandOptions, JsonObject, ReadTextFn, ResolveRealPathFn } from "./types";
 
 type AnalyzeFileOption = "--lockfile" | "--package-json";
 
@@ -56,13 +56,30 @@ function validateAnalyzeBasename(optionName: AnalyzeFileOption, fileName: string
   }
 }
 
-function validateAnalyzeFilePath(optionName: AnalyzeFileOption, filePath: string): void {
-  validateAnalyzeBasename(optionName, path.basename(filePath));
+/**
+ * The name is checked again on the file that is read. Otherwise a link named package.json could
+ * send any file it points to, such as an .npmrc.
+ */
+function validateAnalyzeFilePath(
+  optionName: AnalyzeFileOption,
+  filePath: string,
+  resolveRealPathFn: ResolveRealPathFn,
+): void {
+  const fileName = path.basename(filePath);
+  validateAnalyzeBasename(optionName, fileName);
+
+  const realFileName = path.basename(resolveRealPathFn(filePath));
+  if (realFileName !== fileName) {
+    fail(
+      `Refusing to send a file via ${optionName} that is a link to a file with another name: ${fileName} -> ${realFileName}`,
+    );
+  }
 }
 
 export function createAnalyzePayload(
   options: CommandOptions,
   readTextFn: ReadTextFn = readText,
+  resolveRealPathFn: ResolveRealPathFn = resolveRealPath,
 ): JsonObject {
   const lockfile = typeof options.lockfile === "string" ? options.lockfile : undefined;
   const packageJson = typeof options.packageJson === "string" ? options.packageJson : undefined;
@@ -74,11 +91,11 @@ export function createAnalyzePayload(
   }
 
   if (lockfile) {
-    validateAnalyzeFilePath("--lockfile", lockfile);
+    validateAnalyzeFilePath("--lockfile", lockfile, resolveRealPathFn);
   }
 
   if (packageJson) {
-    validateAnalyzeFilePath("--package-json", packageJson);
+    validateAnalyzeFilePath("--package-json", packageJson, resolveRealPathFn);
   }
 
   if (lockfile && !manager) {

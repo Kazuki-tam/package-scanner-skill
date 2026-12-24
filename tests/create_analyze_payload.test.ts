@@ -1,3 +1,7 @@
+import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { createAnalyzePayload } from "../src/package_scanner";
@@ -138,5 +142,42 @@ describe("createAnalyzePayload", () => {
         () => "unused",
       ),
     ).toThrow("Refusing to send sensitive file via --package-json: .env");
+  });
+
+  it("rejects a link to a file with another name", () => {
+    expect(() =>
+      createAnalyzePayload(
+        { packageJson: "project/package.json" },
+        () => "unused",
+        () => "/home/someone/.npmrc",
+      ),
+    ).toThrow(
+      "Refusing to send a file via --package-json that is a link to a file with another name: package.json -> .npmrc",
+    );
+  });
+
+  it("accepts a link to a file with the same name", () => {
+    const payload = createAnalyzePayload(
+      { lockfile: "project/yarn.lock" },
+      (filePath) => `content of ${filePath}`,
+      () => "/workspace/yarn.lock",
+    );
+
+    expect(payload).toEqual({ lockfileContent: "content of project/yarn.lock", manager: "yarn" });
+  });
+
+  it("follows the links of a real file before it reads it", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "package-scanner-test-"));
+
+    try {
+      await writeFile(path.join(directory, "secret.txt"), "not a manifest", "utf8");
+      await symlink(path.join(directory, "secret.txt"), path.join(directory, "package.json"));
+
+      expect(() =>
+        createAnalyzePayload({ packageJson: path.join(directory, "package.json") }),
+      ).toThrow("package.json -> secret.txt");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });

@@ -10,6 +10,7 @@ export type ParsedArgv =
     };
 
 export type ReadTextFn = (filePath: string) => string;
+export type ResolveRealPathFn = (filePath: string) => string;
 export type RequestJsonFn = (
   method: string,
   urlString: string,

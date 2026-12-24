@@ -59,6 +59,24 @@ describe("small helpers", () => {
     expect(getBaseUrl("https://example.com/api")).toBe("https://example.com/api");
   });
 
+  it("accepts plain HTTP only for a server on the same machine", () => {
+    expect(getBaseUrl("http://localhost:3000/api")).toBe("http://localhost:3000/api");
+    expect(getBaseUrl("http://127.0.0.1:3000/api")).toBe("http://127.0.0.1:3000/api"); // shk-ignore pii.ipv4
+    expect(getBaseUrl("http://[::1]:3000/api")).toBe("http://[::1]:3000/api");
+
+    const message = "--base-url must use HTTPS. Plain HTTP is only accepted for localhost.";
+    expect(() => getBaseUrl("http://example.com/api")).toThrow(message);
+    expect(() => getBaseUrl("http://localhost.example.com/api")).toThrow(message);
+    expect(() => getBaseUrl("file:///etc/passwd")).toThrow(message);
+  });
+
+  it("rejects a base URL that is no URL or carries credentials", () => {
+    expect(() => getBaseUrl("not a url")).toThrow("--base-url must be a valid URL");
+    expect(() => getBaseUrl("https://user:secret@example.com/api")).toThrow(
+      "--base-url must not include credentials",
+    );
+  });
+
   it("requires named options", () => {
     expect(requireOption({ name: "left-pad" }, "name")).toBe("left-pad");
     expect(() => requireOption({}, "analysisId")).toThrow("Missing required option: --analysis-id");
