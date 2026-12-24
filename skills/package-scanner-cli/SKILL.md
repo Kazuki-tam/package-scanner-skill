@@ -113,7 +113,7 @@ Zero vulnerability hits only means "none found" when every package was checked. 
 - Lockfile scan / `analyze` / `report`: `summary.runtimeUncheckedCount` is above `0`. A declared Node.js version could not be checked. Its `runtime` entry has `status: "unknown"`.
 - `vulnerabilities`: `status` is `lookup-failed` or `version-unresolved` instead of `ok`.
 
-In that case, do not call the project or its packages safe or clean. Say what could not be checked, still report the malware result and any hits that were returned, and suggest running the check again later (for `version-unresolved`, with an exact version). Re-opening the same `analysisId` does not repeat the check.
+In that case, do not call the project or its packages safe or clean. Say what could not be checked, still report the malware result and any hits that were returned, and suggest running the check again later (for `version-unresolved`, with an exact version). A Node.js version that could not be checked needs an exact version in the file that declares it first. Re-opening the same `analysisId` does not repeat the check.
 
 When the result has no `runtime`, the Node.js version was not checked. Do not report it as fine. For the `status` values, see [reference.md](reference.md#nodejs-version-check).
 
