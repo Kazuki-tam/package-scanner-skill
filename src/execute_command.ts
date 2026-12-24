@@ -73,7 +73,8 @@ function createNamedPackageHandler(pathname: string): CommandHandler {
 
 function createReportHandler(): CommandHandler {
   return async ({ baseUrl, context, options, timeout }) => {
-    const url = buildUrl(baseUrl, `/report/${requireOption(options, "analysisId")}`);
+    const analysisId = encodeURIComponent(requireOption(options, "analysisId"));
+    const url = buildUrl(baseUrl, `/report/${analysisId}`);
     await fetchAndPrintJson("GET", url, context, { timeout });
   };
 }
