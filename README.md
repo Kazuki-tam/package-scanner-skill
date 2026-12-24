@@ -55,7 +55,8 @@ skills/
 
 ## Notes
 
-- The published skill is portable: it sends lockfiles directly with `curl`, and
+- The published skill is portable: it sends lockfiles directly with `curl`,
+  together with `package.json` when the Node.js version should be checked, and
   can use raw HTTP calls for the rest when the helper script is not available at
   a repo-relative path.
 - TypeScript source lives under `src/`, outside the published skill directory
@@ -73,8 +74,9 @@ Summary: the helper uses only Node.js stdlib; full scans upload selected files
 you pass to the public API. The helper only accepts `package.json` for
 `--package-json` and `package-lock.json` / `pnpm-lock.yaml` / `yarn.lock` /
 `bun.lock` for `--lockfile`, and it rejects `.npmrc`, `.env*`, and similar
-sensitive filenames. For details and how to report vulnerabilities, see
-[SECURITY.md](SECURITY.md).
+sensitive filenames. Scans with `curl` can also send a Dockerfile and `.nvmrc` or
+`.node-version`, without a filename check. For details and how to report
+vulnerabilities, see [SECURITY.md](SECURITY.md).
 
 The install size check sends no further files. The service looks up the size of
 each scanned package in the public npm registry, by name and version.

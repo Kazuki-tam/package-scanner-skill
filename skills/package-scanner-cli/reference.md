@@ -27,14 +27,22 @@ node skills/package-scanner-cli/scripts/package_scanner.js --help
 
 ## Commands
 
-### Analyze a lockfile
+### Analyze a lockfile with `package.json`
+
+```bash
+curl -sS --fail-with-body --max-time 120 \
+  -F "lockfile=@pnpm-lock.yaml" -F "package-json=@package.json" \
+  "https://www.package-scanner.dev/api/ci/analyze/raw?manager=pnpm"
+```
+
+### Analyze a lockfile alone
 
 ```bash
 curl -sS --fail-with-body --max-time 120 --data-binary "@pnpm-lock.yaml" \
   "https://www.package-scanner.dev/api/ci/analyze/raw?manager=pnpm"
 ```
 
-### Analyze `package.json`, alone or with a lockfile
+### Run the metadata check
 
 ```bash
 node skills/package-scanner-cli/scripts/package_scanner.js analyze \
@@ -74,7 +82,7 @@ curl -sS --fail-with-body --max-time 120 \
   "https://www.package-scanner.dev/api/report/an_example123/install-size?limit=10"
 ```
 
-### Analyze `package.json` without the helper script
+### Run the metadata check without the helper script
 
 ```bash
 node - <<'JS'
@@ -130,7 +138,23 @@ JS
 
 ## `POST /ci/analyze/raw`
 
-The request body is the lockfile itself, unchanged. Use `--data-binary`, because `--data` removes line breaks. `manager` is required.
+Send the files as a multipart form (`curl -F`), each one unchanged:
+
+| Field               | File                                                           | Required |
+| ------------------- | -------------------------------------------------------------- | -------- |
+| `lockfile`          | `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock` | yes      |
+| `package-json`      | `package.json`                                                 | no       |
+| `dockerfile`        | Dockerfile                                                     | no       |
+| `node-version-file` | `.nvmrc` or `.node-version`                                    | no       |
+
+Each field takes one file. The limit is 4.5 MB for the whole request.
+
+A lockfile alone can also be the request body itself. Use `--data-binary` for that, because `--data` removes line breaks.
+
+Query parameters, not form fields:
+
+- `manager` is required.
+- `privateScopes` is optional and names your private npm scopes, for example `privateScopes=@acme`. Packages in these scopes are not checked for vulnerabilities, and count in `summary.vulnerabilityUncheckedCount`.
 
 ```json
 {
@@ -150,16 +174,55 @@ The request body is the lockfile itself, unchanged. Use `--data-binary`, because
 
 - `packages` lists only the packages with a malware or vulnerability finding. `omittedPackageCount` is the number left out.
 - `GET /report/<analysisId>` returns the full package list for about 30 minutes.
-- It does not accept `package.json` or run the metadata check. Use `POST /ci/analyze` for those.
-- `yarn.lock` does not record which packages are direct dependencies. Use `POST /ci/analyze` with `package.json` when that matters.
+- `runtime` is present only when a file sent with the lockfile declares a Node.js version. See [Node.js version check](#nodejs-version-check).
+- `yarn.lock`, and `package-lock.json` from npm 6 or older, do not record which packages are direct dependencies. Send `package-json` as well, otherwise they are guessed.
+- It does not run the metadata check. Use `POST /ci/analyze` with `enableMetadataCheck` for that.
+- `GET /report/<analysisId>/install-size` takes the `analysisId`. See [Install size](#install-size).
 
 Errors, none of which is a clean result:
 
-- `400`: the body is empty, `manager` is missing or unknown, or the lockfile could not be read.
-- `413`: the file is larger than 4.5 MB.
+- `400` `NO_FILE`: the `lockfile` field is missing, or a file is empty.
+- `400` `UNSUPPORTED_TYPE`: the form has an unknown field name.
+- `400` `TOO_MANY_FILES`: the form has two files of the same kind.
+- `400` with another `code`: `manager` is missing or unknown, or a file could not be read, for example `INVALID_LOCKFILE` or `INVALID_PACKAGE_JSON`.
+- `413` `FILE_TOO_LARGE`: the files are larger than 4.5 MB together. The body can be plain text instead of JSON, so go by the HTTP status.
 - `422`: no package was found, so nothing was checked. Check `manager`, and that the file was sent unchanged.
 
+## Node.js version check
+
+`POST /ci/analyze/raw` checks the Node.js versions declared in `package-json`, `dockerfile`, and `node-version-file`. `POST /ci/analyze` checks those in `packageJsonContent`. A lockfile does not declare one.
+
+```json
+{
+  "summary": { "total": 1, "malwareCount": 0, "vulnerabilityCount": 0, "runtimeIssueCount": 1 },
+  "runtime": [
+    {
+      "source": "package-json",
+      "field": "volta.node",
+      "value": "26.15.0",
+      "resolvedVersion": "26.15.0",
+      "status": "update-required",
+      "fixedVersion": "26.15.1",
+      "advisories": [{ "id": "CVE-2026-143945", "severity": "CRITICAL" }]
+    }
+  ]
+}
+```
+
+`status` is one of these, among others:
+
+- `ok`: no known vulnerability in the declared version.
+- `update-required`: the version has known vulnerabilities. Update to `fixedVersion`.
+- `end-of-life`: the release line gets no more security fixes. Move to `fixedVersion`.
+- `allows-vulnerable`: the range, for example `>=22` in `engines.node`, also allows vulnerable versions. `safeRange` does not.
+- `floating`: the value, for example `lts/*`, does not pin a version, so an older installation can still be vulnerable.
+- `unknown`: the version could not be checked, which is not a clean result. `unknownReason` says why.
+
+`summary.runtimeIssueCount` does not count `allows-vulnerable`, `floating`, or `unknown`, so read `runtime` even when it is `0`. `summary.runtimeUncheckedCount` is the number of `unknown` entries, omitted when there are none.
+
 ## `POST /ci/analyze` body
+
+Use it for the metadata check, or for `package.json` without a lockfile.
 
 ```json
 {
@@ -229,7 +292,7 @@ Rules:
 - `sharedBySeveral` holds what two or more direct dependencies bring in. Removing one of them frees none of it.
 - `unknownOrigin` holds what the lockfile does not trace back to a direct dependency.
 - `includesTransitive` is `false` when only a `package.json` was analyzed. The total then covers the direct dependencies alone.
-- `directDependenciesGuessed` is `true` when the lockfile does not name its direct dependencies (`yarn.lock`, and `package-lock.json` from npm 6 or older) and no `package.json` came with it. A direct dependency that others need as well is then missing from the list, so `freedBytes` is an estimate. Use `POST /ci/analyze` with both files instead.
+- `directDependenciesGuessed` is `true` when the lockfile does not name its direct dependencies (`yarn.lock`, and `package-lock.json` from npm 6 or older) and no `package.json` was sent with it. A direct dependency that others need as well is then missing from the list, so `freedBytes` is an estimate. Scan again with both files (`-F "lockfile=@yarn.lock" -F "package-json=@package.json"`), and use the new `analysisId`.
 - `platformSpecific` counts every OS and CPU build in the lockfile. Only the ones for the system at hand get installed, so they are in no total.
 - `unrecordedCount`: the registry has no size for these, for example private packages, git dependencies and very old releases. A direct dependency of which no size is known is not in `dependencies`.
 - `unansweredCount`: the registry did not answer in time. The total is too low. The same request again fills the gap.
@@ -261,7 +324,7 @@ Vulnerability data comes from OSV. When OSV does not respond, the API still retu
 }
 ```
 
-- `summary.vulnerabilityUncheckedCount`: number of packages OSV gave no answer for. Omitted when every package was checked.
+- `summary.vulnerabilityUncheckedCount`: number of packages OSV gave no answer for, and of packages in `privateScopes`. Omitted when every package was checked.
 - `packages[].vulnerabilityUnchecked`: `true` on each affected package, otherwise omitted.
 - `POST /ci/analyze/raw` returns the same count, but not the affected packages. Get them from `GET /report/<analysisId>`.
 - A stored report keeps the result of its original scan. Scan the lockfile again to repeat the check.
