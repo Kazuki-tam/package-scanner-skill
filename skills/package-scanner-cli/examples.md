@@ -9,6 +9,7 @@ For endpoint details and portable `curl` / Node snippets, see [reference.md](ref
 - "Is `event-stream@3.3.6` flagged as malware?"
 - "Look up this npm package for vulnerabilities or suspicious release timing"
 - "Check supply-chain risk with the CLI"
+- "Is the Node.js version of this project still safe?"
 - "Which dependencies make `node_modules` so heavy?"
 
 ## Example agent behavior
@@ -23,26 +24,27 @@ Check this pnpm-lock.yaml for security issues.
 
 Expected behavior:
 
-1. Confirm it is acceptable to upload the lockfile to the public PackageScanner service.
-2. Send the file with `curl --data-binary` to `/ci/analyze/raw?manager=pnpm`. Do not read the lockfile into the conversation.
+1. Confirm it is acceptable to upload the lockfile, and `package.json` if it is sent too, to the public PackageScanner service.
+2. Send the lockfile with `curl -F` to `/ci/analyze/raw?manager=pnpm`, with `package.json` when it may be uploaded. Do not read the lockfile into the conversation.
 3. Report the number of scanned packages (`summary.total`), malware count, vulnerability count, and `analysisId`.
-4. If the request failed, or `summary.vulnerabilityUncheckedCount` is above `0`, do not report the lockfile as clean.
+4. If the result has `runtime`, report whether the declared Node.js version needs an update. Without `runtime`, the Node.js version was not checked.
+5. If the request failed, or `summary.vulnerabilityUncheckedCount` or `summary.runtimeUncheckedCount` is above `0`, do not report the project as clean.
 
-### Scan with `package.json` and metadata
+### Scan with the metadata check
 
 User request:
 
 ```text
-Scan this lockfile and package.json for supply-chain issues.
+Scan this lockfile and package.json, and look for suspicious release timing.
 ```
 
 Expected behavior:
 
 1. Confirm it is acceptable to upload the selected files to the public PackageScanner service.
 2. Prefer the Node.js helper CLI when it exists in the current workspace.
-3. Run `analyze` with the lockfile and `package.json`.
-4. Report malware count, vulnerability count, metadata alerts, and `analysisId`.
-5. If `summary.vulnerabilityUncheckedCount` is above `0`, report the scan as incomplete rather than clean.
+3. Run `analyze --metadata-check` with the lockfile and `package.json`. `/ci/analyze/raw` does not run the metadata check.
+4. Report malware count, vulnerability count, metadata alerts, and the Node.js version if the result has `runtime`.
+5. If `summary.vulnerabilityUncheckedCount` or `summary.runtimeUncheckedCount` is above `0`, report the scan as incomplete rather than clean.
 
 ### Single package reputation check
 
@@ -68,8 +70,8 @@ Which dependency would free the most space if I removed it?
 
 Expected behavior:
 
-1. Confirm it is acceptable to upload the lockfile to the public PackageScanner service.
-2. Send the lockfile with `curl --data-binary` to `/ci/analyze/raw`, and keep the `analysisId`. For `yarn.lock`, run `analyze --install-size` with `package.json` instead.
+1. Confirm it is acceptable to upload the lockfile and `package.json` to the public PackageScanner service.
+2. Send both with `curl -F` to `/ci/analyze/raw`, and keep the `analysisId`. Without `package.json`, the direct dependencies of a `yarn.lock` are guessed.
 3. Request `/report/<analysisId>/install-size`.
 4. List the dependencies with the most `freedBytes`. Leave out those with `neededByOthers: true`, since removing one alone frees nothing.
 5. Say that the sizes are unpacked sizes on disk, not the size of a browser bundle.

@@ -1,6 +1,6 @@
 ---
 name: package-scanner-cli
-description: Scan npm dependencies through the public PackageScanner HTTP API. Send a lockfile directly with curl, and use the Node.js helper script or raw HTTP calls for package.json and registry metadata. Use when the user asks to inspect package.json, package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, suspicious npm packages, supply-chain risk, malware hits, registry metadata, or dependency vulnerabilities, or asks which npm dependencies make node_modules or the install size heavy.
+description: Scan npm dependencies through the public PackageScanner HTTP API. Send a lockfile directly with curl, together with package.json to check the declared Node.js version as well, and use the Node.js helper script or raw HTTP calls for registry metadata. Use when the user asks to inspect package.json, package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, suspicious npm packages, supply-chain risk, malware hits, registry metadata, dependency vulnerabilities, or the Node.js version a project declares, or asks which npm dependencies make node_modules or the install size heavy.
 ---
 
 # PackageScanner CLI
@@ -11,10 +11,10 @@ Use this skill for dependency security checks, and to find what makes an install
 
 ## Quick Start
 
-1. To scan a lockfile, send the file with `curl` (see [Lockfile scan](#lockfile-scan)). The response lists only the packages with findings, so it stays short.
+1. To scan a project, send its lockfile and `package.json` with `curl` (see [Lockfile scan](#lockfile-scan)). The response lists only the packages with findings, so it stays short.
 2. Use `search`, `metadata`, or `vulnerabilities` for a single package investigation.
-3. Prefer lockfile analysis over `package.json` analysis when a supported lockfile exists.
-4. Use `analyze` only when `package.json` is part of the scan, for example for `--metadata-check`. If the helper exists in the workspace, prefer `node scripts/package_scanner.js` from the skill directory, or the repo path below when developing this repository.
+3. When a supported lockfile exists, do not scan `package.json` alone. It names only the direct dependencies.
+4. Use `analyze` only for the metadata check (`--metadata-check`), or when there is no lockfile and `package.json` is all you have. If the helper exists in the workspace, prefer `node scripts/package_scanner.js` from the skill directory, or the repo path below when developing this repository.
 5. If the helper is not present, use the raw HTTP patterns in [reference.md](reference.md). Do not assume a repo-relative helper path after installation.
 
 ## Commands
@@ -22,13 +22,22 @@ Use this skill for dependency security checks, and to find what makes an install
 ### Lockfile scan
 
 ```bash
-curl -sS --fail-with-body --max-time 120 --data-binary "@pnpm-lock.yaml" \
+curl -sS --fail-with-body --max-time 120 \
+  -F "lockfile=@pnpm-lock.yaml" -F "package-json=@package.json" \
   "https://www.package-scanner.dev/api/ci/analyze/raw?manager=pnpm"
 ```
 
-Set `manager` to match the file: `npm` for `package-lock.json`, `pnpm` for `pnpm-lock.yaml`, `yarn` for `yarn.lock`, `bun` for `bun.lock`. The limit is 4.5 MB.
+Set `manager` to match the file: `npm` for `package-lock.json`, `pnpm` for `pnpm-lock.yaml`, `yarn` for `yarn.lock`, `bun` for `bun.lock`. The limit is 4.5 MB for all files together.
 
-### Scan with `package.json` and metadata (this repository clone)
+`lockfile` is required. The other form fields are optional, one file each:
+
+- `package-json`: checks the Node.js version it declares. With `yarn.lock`, and with `package-lock.json` from npm 6 or older, it also tells which dependencies are direct. Without it they are guessed.
+- `dockerfile`: checks the Node.js version of its base images.
+- `node-version-file`: checks the version in `.nvmrc` or `.node-version`.
+
+The result has `runtime` only when a file sent with the lockfile declares a Node.js version. To send the lockfile alone, leave out the other fields.
+
+### Metadata check (this repository clone)
 
 ```bash
 node skills/package-scanner-cli/scripts/package_scanner.js analyze --lockfile pnpm-lock.yaml --package-json package.json --metadata-check
@@ -51,12 +60,7 @@ curl -sS --fail-with-body --max-time 120 \
   "https://www.package-scanner.dev/api/report/an_example123/install-size?limit=10"
 ```
 
-For `yarn.lock`, and for `package-lock.json` from npm 6 or older, the direct dependencies are guessed unless `package.json` comes with the file. Use `analyze` with both files. Its response lists every package, so keep only the parts you need:
-
-```bash
-node skills/package-scanner-cli/scripts/package_scanner.js analyze --lockfile yarn.lock --package-json package.json --install-size \
-  | node -p 'const { summary, malware, installSize } = JSON.parse(fs.readFileSync(0)); JSON.stringify({ summary, malware, installSize }, null, 2)'
-```
+For `yarn.lock`, and for `package-lock.json` from npm 6 or older, send `package.json` with the lockfile in that scan. Otherwise the direct dependencies are guessed.
 
 ### Installed skill copy
 
@@ -70,8 +74,8 @@ node scripts/package_scanner.js --help
 
 ### 1. Choose the smallest command
 
-- `curl` to `/ci/analyze/raw`: scan a lockfile
-- `analyze`: scan `package.json`, alone or with a lockfile
+- `curl` to `/ci/analyze/raw`: scan a lockfile, alone or with `package.json`, a Dockerfile, and a Node.js version file
+- `analyze`: run the metadata check, or scan `package.json` without a lockfile
 - `search`: check known malware hits for a package name or version
 - `metadata`: inspect release freshness, license, risk alerts, and the unpacked size of the package itself
 - `vulnerabilities`: inspect published vulnerability hits
@@ -85,9 +89,10 @@ node scripts/package_scanner.js --help
 - `--package-json` only accepts files named `package.json`
 - Reject sensitive filenames such as `.npmrc`, `.env*`, and `credentials.json`
 - Do not use `bun.lockb`
-- `curl` does not check the filename as the helper does. Send only one of the supported lockfiles, unchanged
+- `curl` does not check the filename as the helper does. Send only a supported lockfile, `package.json`, a Dockerfile, and `.nvmrc` or `.node-version`, all unchanged
+- Before you send a Dockerfile, check that it contains no secrets, for example in `ENV` or `ARG`
 - Pass `--metadata-check` only when `package.json` is available
-- For a full dependency scan, only send files after confirming it is acceptable to upload the manifest or lockfile to the public PackageScanner service
+- For a full dependency scan, only send files after confirming it is acceptable to upload each of them to the public PackageScanner service
 
 ### 3. Reporting rules
 
@@ -97,16 +102,20 @@ Always summarize:
 - Whether malware hits were found
 - Whether vulnerability hits were found
 - How many packages could not be checked for vulnerabilities, if any
-- Whether metadata alerts were found
+- Whether metadata alerts were found, if that check ran
+- Whether the declared Node.js version needs an update, if the result has `runtime`
 - The most important risky package names and versions
 - The `analysisId` when the scan returned one
 
 Zero vulnerability hits only means "none found" when every package was checked. Before you report a clean result, look for an incomplete check:
 
 - Lockfile scan / `analyze` / `report`: `summary.vulnerabilityUncheckedCount` is above `0`. In `analyze` and `report`, the affected entries in `packages` have `vulnerabilityUnchecked: true`. A lockfile scan leaves them out, so use `report` to get their names.
+- Lockfile scan / `analyze` / `report`: `summary.runtimeUncheckedCount` is above `0`. A declared Node.js version could not be checked. Its `runtime` entry has `status: "unknown"`.
 - `vulnerabilities`: `status` is `lookup-failed` or `version-unresolved` instead of `ok`.
 
-In that case, do not call the packages safe or clean. Say how many could not be checked, still report the malware result and any hits that were returned, and suggest running the check again later (for `version-unresolved`, with an exact version). Re-opening the same `analysisId` does not repeat the check.
+In that case, do not call the project or its packages safe or clean. Say what could not be checked, still report the malware result and any hits that were returned, and suggest running the check again later (for `version-unresolved`, with an exact version). A Node.js version that could not be checked needs an exact version in the file that declares it first. Re-opening the same `analysisId` does not repeat the check.
+
+When the result has no `runtime`, the Node.js version was not checked. Do not report it as fine. For the `status` values, see [reference.md](reference.md#nodejs-version-check).
 
 After a lockfile scan, take the number of scanned packages from `summary.total`, not from the length of `packages`. An error response, such as `422` when no package was found, means that nothing was checked. It is not a clean result.
 
@@ -126,12 +135,12 @@ For an install size question, answer that question and leave the security summar
 - **Installed skill directory:** `node scripts/package_scanner.js …` (keep sibling `.js` files in `scripts/` if the build emitted more than one file)
 - **No helper in workspace:** use the raw HTTP examples in [reference.md](reference.md)
 - For single-package lookups, prefer `curl` because it avoids creating temporary files
-- For lockfile scans, use `curl` even when the helper exists
-- For scans that include `package.json` without the helper script, use a short inline Node.js snippet that reads the local `package.json` and any lockfile and posts JSON to `POST /ci/analyze`
+- For lockfile scans, with or without `package.json`, use `curl` even when the helper exists
+- For the metadata check, or for `package.json` without a lockfile, when the helper script is missing: use a short inline Node.js snippet that reads the local files and posts JSON to `POST /ci/analyze`
 
 ## Guardrails
 
-- The hosted API is public. If the repository looks sensitive, confirm before sending private manifests or lockfiles.
+- The hosted API is public. If the repository looks sensitive, confirm before sending private manifests, lockfiles, or Dockerfiles.
 - The install size check makes the service send all package names and versions, private ones included, to the public npm registry. Run it only when the user asks about size.
 - Never send `.npmrc`, auth tokens, environment files, or registry credentials.
 - Treat the output as a strong signal, not irreversible proof of compromise.

@@ -43,7 +43,7 @@ npx skills add . --skill package-scanner-cli --list
 
 - `src/` in the repository is the source of truth; `pnpm build` compiles it into `scripts/*.js`.
 - `scripts/package_scanner.js` is the CLI entry point. TypeScript may emit additional `scripts/*.js` modules; keep them together when copying or packaging the skill.
-- In arbitrary workspaces, `SKILL.md` and `reference.md` send lockfiles directly with `curl`. For scans that include `package.json`, they fall back to inline Node.js when the helper is not present next to the agent.
+- In arbitrary workspaces, `SKILL.md` and `reference.md` send lockfiles directly with `curl`, alone or with `package.json`, a Dockerfile, and `.nvmrc` or `.node-version`. For the metadata check, and for `package.json` without a lockfile, they fall back to inline Node.js when the helper is not present next to the agent.
 
 ## Development
 
@@ -99,8 +99,9 @@ package-scanner-skill/
 - `--package-json` only accepts files named `package.json`.
 - `--lockfile` only accepts `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, or `bun.lock`.
 - The helper rejects sensitive filenames such as `.npmrc`, `.env*`, and `credentials.json`.
+- `curl` sends whatever file it is given. The skill tells agents to send only a supported lockfile, `package.json`, a Dockerfile without secrets, and `.nvmrc` or `.node-version`.
 - Never send `.npmrc`, access tokens, private registry credentials, or environment files.
-- Full scans upload manifest content to the public PackageScanner API, so confirm before scanning private repositories.
+- Full scans upload the content of the selected files to the public PackageScanner API, so confirm before scanning private repositories.
 - The install size check makes PackageScanner send the names and versions of all scanned packages, private ones included, to the public npm registry. It runs only when you ask for it.
 - Scan results are indicators, not proof of compromise.
 
