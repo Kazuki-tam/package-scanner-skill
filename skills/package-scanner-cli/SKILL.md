@@ -35,7 +35,7 @@ Set `manager` to match the file: `npm` for `package-lock.json`, `pnpm` for `pnpm
 - `dockerfile`: checks the Node.js version of its base images, and the package managers it installs.
 - `node-version-file`: checks the version in `.nvmrc` or `.node-version`.
 
-The result has `runtime` only when a file sent with the lockfile declares a Node.js version, and `packageManagers` only when one declares a version of npm, pnpm, Yarn or Bun. To send the lockfile alone, leave out the other fields.
+The result has `runtime` only when a file sent with the lockfile declares a Node.js version. `packageManagers` lists the declared versions of npm, pnpm, Yarn and Bun. It is empty when `package.json` was sent but no file declares one, and left out when no `package.json` was sent and the Dockerfile has none. In both cases, the package manager was not checked. To send the lockfile alone, leave out the other fields.
 
 ### Metadata check (this repository clone)
 
@@ -105,7 +105,7 @@ Always summarize:
 - How many packages could not be checked for vulnerabilities, if any
 - Whether metadata alerts were found, if that check ran
 - Whether the declared Node.js version needs an update, if the result has `runtime`
-- Whether the package manager itself needs an update, if the result has `packageManagers`
+- Whether the package manager itself needs an update, if `packageManagers` has entries
 - The most important risky package names and versions
 - The `analysisId` when the scan returned one
 
@@ -113,12 +113,12 @@ Zero vulnerability hits only means "none found" when every package was checked. 
 
 - Lockfile scan / `analyze` / `report`: `summary.vulnerabilityUncheckedCount` is above `0`. In `analyze` and `report`, the affected entries in `packages` have `vulnerabilityUnchecked: true`. A lockfile scan leaves them out, so use `report` to get their names.
 - Lockfile scan / `analyze` / `report`: `summary.runtimeUncheckedCount` is above `0`. A declared Node.js version could not be checked. Its `runtime` entry has `status: "unknown"`.
-- Lockfile scan / `analyze` / `report`: `summary.packageManagerUncheckedCount` is above `0`. The same for a declared package manager, in `packageManagers`.
+- Lockfile scan / `analyze` / `report`: `summary.packageManagerUncheckedCount` is above `0`. The same for a declared package manager, in `packageManagers`. With `unknownReason: "not-covered"` (Yarn 2 or later), scanning again does not help, and the verdict can still be `clear`: only say that the package manager itself could not be checked.
 - `vulnerabilities`: `status` is `lookup-failed` or `version-unresolved` instead of `ok`.
 
 In that case, do not call the project or its packages safe or clean. Say what could not be checked, still report the malware result and any hits that were returned, and suggest running the check again later (for `version-unresolved`, with an exact version). A Node.js or package manager version that could not be checked needs an exact version in the file that declares it first, unless `unknownReason` is `lookup-failed` or `not-covered`. Re-opening the same `analysisId` does not repeat the check.
 
-When the result has no `runtime`, the Node.js version was not checked. Do not report it as fine. The same goes for the package manager without `packageManagers`. For the `status` values, see [Node.js version check](reference.md#nodejs-version-check) and [Package manager check](reference.md#package-manager-check).
+When the result has no `runtime`, the Node.js version was not checked. Do not report it as fine. The same goes for the package manager when `packageManagers` is missing or empty. For the `status` values, see [Node.js version check](reference.md#nodejs-version-check) and [Package manager check](reference.md#package-manager-check).
 
 After a lockfile scan, take the number of scanned packages from `summary.total`, not from the length of `packages`. An error response, such as `422` when no package was found, means that nothing was checked. It is not a clean result.
 

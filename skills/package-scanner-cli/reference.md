@@ -175,7 +175,7 @@ Query parameters, not form fields:
 - `packages` lists only the packages with a malware or vulnerability finding. `omittedPackageCount` is the number left out.
 - `GET /report/<analysisId>` returns the full package list for about 30 minutes.
 - `runtime` is present only when a file sent with the lockfile declares a Node.js version. See [Node.js version check](#nodejs-version-check).
-- `packageManagers` is present only when `package-json` or `dockerfile` declares a version of npm, pnpm, Yarn or Bun. See [Package manager check](#package-manager-check).
+- `packageManagers` lists the versions of npm, pnpm, Yarn and Bun that `package-json` or `dockerfile` declares. It is empty when `package-json` was sent but none is declared, and left out when `package-json` was not sent and `dockerfile` has none. Either way, the package manager was not checked. See [Package manager check](#package-manager-check).
 - `yarn.lock`, and `package-lock.json` from npm 6 or older, do not record which packages are direct dependencies. Send `package-json` as well, otherwise they are guessed.
 - It does not run the metadata check. Use `POST /ci/analyze` with `enableMetadataCheck` for that.
 - `GET /report/<analysisId>/install-size` takes the `analysisId`. See [Install size](#install-size).
@@ -236,10 +236,9 @@ The same requests check npm, pnpm, Yarn and Bun themselves for known vulnerabili
   "packageManagers": [
     {
       "name": "bun",
-      "source": "dockerfile",
-      "field": "FROM",
-      "line": 1,
-      "value": "oven/bun:1.3.4",
+      "source": "package-json",
+      "field": "packageManager",
+      "value": "bun@1.3.4",
       "resolvedVersion": "1.3.4",
       "status": "update-required",
       "fixedVersion": "1.3.5",
@@ -255,7 +254,7 @@ The same requests check npm, pnpm, Yarn and Bun themselves for known vulnerabili
 - `update-required`: the version has known vulnerabilities. Update to `fixedVersion`, the nearest release without one. Do not say "or later": a newer release line can have vulnerable releases too. `isBreaking` marks another major version. Without `fixedVersion`, there is no fix yet.
 - `allows-vulnerable`: the range, for example `>=9` in `engines.pnpm`, also allows vulnerable versions. `safeRange` does not.
 - `floating`: the value, for example `pnpm@10`, does not pin a version, so an older installation can still be vulnerable.
-- `unknown`: the version could not be checked, which is not a clean result. `unknownReason` says why. `not-covered` is Yarn 2 or later, for which there is no advisory data.
+- `unknown`: the version could not be checked, which is not a clean result. `unknownReason` says why. `not-covered` is Yarn 2 or later, or a range that includes it, for which there is no advisory data. On its own, it does not make the verdict `incomplete` when something else was checked.
 
 A vulnerable package manager makes `assessment.verdict` `vulnerable`, even when no package has a finding. It is not counted in `vulnerabilityCount`, but in `summary.packageManagerIssueCount`, which leaves out `allows-vulnerable`, `floating` and `unknown`. `summary.packageManagerUncheckedCount` is the number of entries that could not be checked, omitted when there are none.
 

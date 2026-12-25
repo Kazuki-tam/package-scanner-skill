@@ -8,7 +8,7 @@ Public `skills` ecosystem repository that ships the `package-scanner-cli` skill.
 
 ## Dev environment
 
-- Use a recent active-LTS Node (Node 20+ recommended; TypeScript target is `ES2022`).
+- Use Node 22.13 or later, which the pinned pnpm needs (TypeScript target is `ES2022`).
 - Enable Corepack before installing so pnpm resolves to the pinned version in `package.json` (`packageManager: pnpm@11.11.0`):
 
   ```bash
