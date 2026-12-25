@@ -122,10 +122,11 @@ export async function executeCommand(
   const timeout = getTimeout(parsed.options.timeout);
   const baseUrl = getBaseUrl(parsed.options.baseUrl);
 
-  const handler = COMMAND_HANDLERS[parsed.command];
-  if (!handler) {
+  // Only its own entries: "constructor" would otherwise find a function of every object.
+  if (!Object.hasOwn(COMMAND_HANDLERS, parsed.command)) {
     fail(`Unknown command: ${parsed.command}`);
   }
+  const handler = COMMAND_HANDLERS[parsed.command];
 
   await handler({
     baseUrl,

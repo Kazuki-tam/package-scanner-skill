@@ -128,6 +128,10 @@ describe("executeCommand", () => {
     await expect(executeCommand(["unknown-command"])).rejects.toThrow(
       "Unknown command: unknown-command",
     );
+    // Names that every object has are no commands either.
+    for (const name of ["constructor", "toString", "hasOwnProperty", "__proto__"]) {
+      await expect(executeCommand([name])).rejects.toThrow(`Unknown command: ${name}`);
+    }
     await expect(executeCommand(["search"])).rejects.toThrow("Missing required option: --name");
     await expect(executeCommand(["install-size"])).rejects.toThrow(
       "Missing required option: --analysis-id",

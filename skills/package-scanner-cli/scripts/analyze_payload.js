@@ -14,7 +14,8 @@ const ALLOWED_ANALYZE_BASENAMES = {
     "--package-json": new Set([constants_1.SUPPORTED_PACKAGE_JSON_BASENAME]),
 };
 function inferManager(lockfilePath) {
-    return constants_1.LOCKFILE_TO_MANAGER[node_path_1.default.basename(lockfilePath)] ?? null;
+    const fileName = node_path_1.default.basename(lockfilePath);
+    return Object.hasOwn(constants_1.LOCKFILE_TO_MANAGER, fileName) ? constants_1.LOCKFILE_TO_MANAGER[fileName] : null;
 }
 function isForbiddenUploadBasename(fileName) {
     return (constants_1.FORBIDDEN_UPLOAD_BASENAMES.has(fileName) ||
