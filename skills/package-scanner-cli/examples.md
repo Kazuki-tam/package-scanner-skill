@@ -10,6 +10,7 @@ For endpoint details and portable `curl` / Node snippets, see [reference.md](ref
 - "Look up this npm package for vulnerabilities or suspicious release timing"
 - "Check supply-chain risk with the CLI"
 - "Is the Node.js version of this project still safe?"
+- "Does the pnpm version in this project have known vulnerabilities?"
 - "Which dependencies make `node_modules` so heavy?"
 
 ## Example agent behavior
@@ -27,8 +28,8 @@ Expected behavior:
 1. Confirm it is acceptable to upload the lockfile, and `package.json` if it is sent too, to the public PackageScanner service.
 2. Send the lockfile with `curl -F` to `/ci/analyze/raw?manager=pnpm`, with `package.json` when it may be uploaded. Do not read the lockfile into the conversation.
 3. Report the number of scanned packages (`summary.total`), malware count, vulnerability count, and `analysisId`.
-4. If the result has `runtime`, report whether the declared Node.js version needs an update. Without `runtime`, the Node.js version was not checked.
-5. If the request failed, or `summary.vulnerabilityUncheckedCount` or `summary.runtimeUncheckedCount` is above `0`, do not report the project as clean.
+4. If the result has `runtime`, report whether the declared Node.js version needs an update. Without `runtime`, the Node.js version was not checked. Do the same with `packageManagers` for the package manager itself, which was not checked either when the list is missing or empty.
+5. If the request failed, or `summary.vulnerabilityUncheckedCount`, `summary.runtimeUncheckedCount` or `summary.packageManagerUncheckedCount` is above `0`, do not report the project as clean. A package manager that is only `not-covered` is an exception: say that it could not be checked.
 
 ### Scan with the metadata check
 
@@ -43,8 +44,8 @@ Expected behavior:
 1. Confirm it is acceptable to upload the selected files to the public PackageScanner service.
 2. Prefer the Node.js helper CLI when it exists in the current workspace.
 3. Run `analyze --metadata-check` with the lockfile and `package.json`. `/ci/analyze/raw` does not run the metadata check.
-4. Report malware count, vulnerability count, metadata alerts, and the Node.js version if the result has `runtime`.
-5. If `summary.vulnerabilityUncheckedCount` or `summary.runtimeUncheckedCount` is above `0`, report the scan as incomplete rather than clean.
+4. Report malware count, vulnerability count, metadata alerts, the Node.js version if the result has `runtime`, and the package manager if `packageManagers` has entries.
+5. If `summary.vulnerabilityUncheckedCount`, `summary.runtimeUncheckedCount` or `summary.packageManagerUncheckedCount` is above `0`, report the scan as incomplete rather than clean, with the same exception.
 
 ### Single package reputation check
 
