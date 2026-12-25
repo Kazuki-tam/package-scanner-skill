@@ -84,10 +84,11 @@ async function executeCommand(argv, contextOverrides = {}) {
     }
     const timeout = (0, options_1.getTimeout)(parsed.options.timeout);
     const baseUrl = (0, options_1.getBaseUrl)(parsed.options.baseUrl);
-    const handler = COMMAND_HANDLERS[parsed.command];
-    if (!handler) {
+    // Only its own entries: "constructor" would otherwise find a function of every object.
+    if (!Object.hasOwn(COMMAND_HANDLERS, parsed.command)) {
         (0, cli_error_1.fail)(`Unknown command: ${parsed.command}`);
     }
+    const handler = COMMAND_HANDLERS[parsed.command];
     await handler({
         baseUrl,
         context,

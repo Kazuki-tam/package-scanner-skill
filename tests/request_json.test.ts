@@ -25,6 +25,28 @@ describe("requestJson", () => {
     );
   });
 
+  it("ends a response that keeps coming in slowly", async () => {
+    let drip: ReturnType<typeof setInterval> | undefined;
+
+    await withHttpServer(
+      (_req, res) => {
+        res.setHeader("Content-Type", "application/json");
+        res.write("[");
+        // Each piece comes sooner than the timeout, so the socket never counts as idle.
+        drip = setInterval(() => res.write("1,"), 20);
+        res.on("close", () => clearInterval(drip));
+      },
+      async (baseUrl) => {
+        const started = Date.now();
+        await expect(requestJson("GET", `${baseUrl}/slow`, { timeout: 0.2 })).rejects.toThrow(
+          "Request timed out",
+        );
+        expect(Date.now() - started).toBeLessThan(2000);
+      },
+    );
+    clearInterval(drip);
+  });
+
   it("returns null for empty successful responses", async () => {
     await withHttpServer(
       (_req, res) => {

@@ -20,7 +20,8 @@ const ALLOWED_ANALYZE_BASENAMES: Record<AnalyzeFileOption, ReadonlySet<string>> 
 };
 
 export function inferManager(lockfilePath: string): string | null {
-  return LOCKFILE_TO_MANAGER[path.basename(lockfilePath)] ?? null;
+  const fileName = path.basename(lockfilePath);
+  return Object.hasOwn(LOCKFILE_TO_MANAGER, fileName) ? LOCKFILE_TO_MANAGER[fileName] : null;
 }
 
 function isForbiddenUploadBasename(fileName: string): boolean {

@@ -9,7 +9,22 @@ export function requestJson(
   urlString: string,
   options: { payload?: JsonObject; timeout?: number } = {},
 ): Promise<JsonValue> {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolveResult, rejectResult) => {
+    const timeoutMs = (options.timeout ?? 120) * 1000;
+    // The timeout of the socket only counts the time without data, so an answer that comes in
+    // slowly could go on for ever. This one ends the whole request.
+    const deadline = setTimeout(() => {
+      req.destroy(new Error("Request timed out"));
+    }, timeoutMs);
+    const resolve = (value: JsonValue): void => {
+      clearTimeout(deadline);
+      resolveResult(value);
+    };
+    const reject = (error: Error): void => {
+      clearTimeout(deadline);
+      rejectResult(error);
+    };
+
     const url = new URL(urlString);
     const transport = url.protocol === "https:" ? https : http;
     const body = options.payload === undefined ? null : JSON.stringify(options.payload);
@@ -31,6 +46,11 @@ export function requestJson(
 
         res.on("data", (chunk: Buffer | string) => {
           chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+        });
+
+        // Ended while the body was still coming in, for example by the deadline above.
+        res.on("error", (error: Error) => {
+          reject(new Error(`Request failed: ${error.message}`));
         });
 
         res.on("end", () => {
@@ -63,7 +83,7 @@ export function requestJson(
       reject(new Error(`Request failed: ${error.message}`));
     });
 
-    req.setTimeout((options.timeout ?? 120) * 1000, () => {
+    req.setTimeout(timeoutMs, () => {
       req.destroy(new Error("Request timed out"));
     });
 
