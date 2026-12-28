@@ -22,7 +22,7 @@ Commands:
 
 Common options:
   --base-url <url>   PackageScanner API base URL (HTTPS, or HTTP on localhost)
-  --timeout <secs>   Request timeout in seconds (default: 120)
+  --timeout <secs>   Request timeout in seconds (default: 120, at most 3600)
   --help             Show this message
 `;
     write(`${usage}\n`);

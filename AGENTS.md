@@ -33,6 +33,7 @@ pnpm lint:fix          # oxlint --fix
 pnpm format            # oxfmt (write)
 pnpm format:check      # oxfmt --check
 pnpm test              # vitest run
+pnpm test:coverage     # vitest run with coverage; fails below 90%
 pnpm test:watch        # vitest (watch)
 ```
 
@@ -55,7 +56,7 @@ npx skills add . --skill package-scanner-cli --list
 
 - Default pre-PR validation: `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm verify:artifacts`. Run **all** of these — there is no bundled `pnpm check` script.
 - If you change TypeScript under `src/`, always re-run `pnpm build` and commit every generated file under `skills/package-scanner-cli/scripts/`; never hand-edit the built output.
-- `@vitest/coverage-v8` is installed — run `pnpm vitest run --coverage` when you change branching logic, error handling, the CLI dispatch table, or `createAnalyzePayload` validation rules.
+- CI runs `pnpm test:coverage`, which fails when statements, branches, functions or lines of `src/` are covered below 90%. Run it when you change branching logic, error handling, the CLI dispatch table, or `createAnalyzePayload` validation rules.
 - Prefer focused tests via `pnpm vitest run -t "<name>"` while iterating; add or update tests under `tests/` whenever public CLI behavior, validation rules, or outbound request shape change. Use the `contextOverrides` seam rather than network mocks.
 
 ## Pull requests

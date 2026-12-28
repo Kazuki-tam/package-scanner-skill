@@ -37,7 +37,7 @@ jobs:
 
       - run: pnpm typecheck
 
-      - run: pnpm test
+      - run: pnpm test:coverage
 
       # Builds the helper again, and fails when the committed scripts differ from the result.
       - run: pnpm verify:artifacts

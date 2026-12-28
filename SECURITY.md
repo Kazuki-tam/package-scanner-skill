@@ -21,7 +21,9 @@ Security fixes are applied to the latest version on the default branch. Older sn
 - The helper must not read or transmit `.npmrc`, `auth.json`, tokens, environment files, or private registry credentials unless a contributor intentionally changes the code to do so
 - The helper now validates analyze inputs and only accepts `package.json` plus supported lockfile basenames; it rejects sensitive filenames such as `.npmrc`, `auth.json`, `.env*`, and `credentials.json`
 - The helper follows symbolic links before it reads a file, and refuses a link that leads to a file with another name, so a link named `package.json` cannot send an `.npmrc`
-- `--base-url` must use HTTPS; plain HTTP is accepted only for `localhost`, `127.0.0.1`, and `[::1]`, and a URL with credentials is refused
+- `--base-url` must use HTTPS; plain HTTP is accepted only for `localhost`, `127.0.0.1`, and `[::1]`, and a URL with credentials is refused. The skill tells agents to use it only when the user asks for another server themselves
+- The helper reads only regular files of at most 12 MB, and checks the size on the file it has open
+- An answer larger than 64 MB is ended, and the text of a failed answer is printed without control characters and shortened to 2000 characters. `--timeout` takes at most 3600 seconds
 
 ## Security boundaries
 
