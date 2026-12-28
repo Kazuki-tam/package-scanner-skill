@@ -5,7 +5,7 @@
   "description": "Public skills repository for PackageScanner.",
   "license": "MIT",
   "scripts": {
-    "check": "pnpm lint && pnpm format:check && pnpm test",
+    "check": "pnpm lint && pnpm format:check && pnpm test:coverage",
     "clean:scripts": "node tools/clean_skill_scripts.mjs",
     "prebuild": "pnpm clean:scripts",
     "build": "tsc -p tsconfig.json",

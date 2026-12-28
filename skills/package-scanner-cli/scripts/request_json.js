@@ -7,14 +7,19 @@ exports.requestJson = requestJson;
 const node_http_1 = __importDefault(require("node:http"));
 const node_https_1 = __importDefault(require("node:https"));
 const node_url_1 = require("node:url");
+/** Far more than a report of the largest lockfile the service takes. */
+const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
+const MAX_ERROR_TEXT_LENGTH = 2000;
+/** The answer of a failed request goes to the terminal, where control characters can rewrite it. */
+function toErrorText(body) {
+    // oxlint-disable-next-line no-control-regex
+    const text = body.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
+    return text.length > MAX_ERROR_TEXT_LENGTH ? `${text.slice(0, MAX_ERROR_TEXT_LENGTH)}…` : text;
+}
 function requestJson(method, urlString, options = {}) {
     return new Promise((resolveResult, rejectResult) => {
         const timeoutMs = (options.timeout ?? 120) * 1000;
-        // The timeout of the socket only counts the time without data, so an answer that comes in
-        // slowly could go on for ever. This one ends the whole request.
-        const deadline = setTimeout(() => {
-            req.destroy(new Error("Request timed out"));
-        }, timeoutMs);
+        let deadline;
         const resolve = (value) => {
             clearTimeout(deadline);
             resolveResult(value);
@@ -36,8 +41,15 @@ function requestJson(method, urlString, options = {}) {
             headers,
         }, (res) => {
             const chunks = [];
+            let received = 0;
             res.on("data", (chunk) => {
-                chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+                const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+                received += buffer.length;
+                if (received > MAX_RESPONSE_BYTES) {
+                    req.destroy(new Error("Response is larger than the limit of 64 MB"));
+                    return;
+                }
+                chunks.push(buffer);
             });
             // Ended while the body was still coming in, for example by the deadline above.
             res.on("error", (error) => {
@@ -47,7 +59,7 @@ function requestJson(method, urlString, options = {}) {
                 const rawBody = Buffer.concat(chunks).toString("utf8");
                 const statusCode = res.statusCode ?? 0;
                 if (statusCode < 200 || statusCode >= 300) {
-                    reject(new Error(`HTTP ${statusCode}: ${rawBody || res.statusMessage || "Request failed"}`));
+                    reject(new Error(`HTTP ${statusCode}: ${toErrorText(rawBody) || res.statusMessage || "Request failed"}`));
                     return;
                 }
                 if (!rawBody) {
@@ -63,6 +75,11 @@ function requestJson(method, urlString, options = {}) {
                 }
             });
         });
+        // The timeout of the socket only counts the time without data, so an answer that comes in
+        // slowly could go on for ever. This one ends the whole request.
+        deadline = setTimeout(() => {
+            req.destroy(new Error("Request timed out"));
+        }, timeoutMs);
         req.on("error", (error) => {
             reject(new Error(`Request failed: ${error.message}`));
         });

@@ -2,6 +2,8 @@ import { DEFAULT_BASE_URL } from "./constants";
 import { fail } from "./cli_error";
 import type { CommandOptions } from "./types";
 
+export const MAX_TIMEOUT_SECONDS = 3600;
+
 export function getTimeout(value: string | boolean | undefined): number {
   if (value === undefined) {
     return 120;
@@ -14,6 +16,10 @@ export function getTimeout(value: string | boolean | undefined): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed <= 0) {
     fail("--timeout must be a positive number");
+  }
+  // A timer takes at most 2^31 ms, and fires at once for more.
+  if (parsed > MAX_TIMEOUT_SECONDS) {
+    fail(`--timeout must be at most ${MAX_TIMEOUT_SECONDS} seconds`);
   }
 
   return parsed;

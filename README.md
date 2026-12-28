@@ -80,7 +80,7 @@ you pass to the public API. The helper only accepts `package.json` for
 `--composer-lock`, and it rejects `.npmrc`, `auth.json`, `.env*`, and similar
 sensitive filenames. It refuses a symbolic link that leads to a file with another
 name, and a `--base-url` that is not HTTPS (plain HTTP is accepted only for
-localhost). Scans with `curl` can also send a Dockerfile, `.nvmrc` or
+localhost). It reads only regular files of at most 12 MB. Scans with `curl` can also send a Dockerfile, `.nvmrc` or
 `.node-version`, `.php-version`, and a list of accepted vulnerabilities, without a
 filename check. For details and
 how to report vulnerabilities, see [SECURITY.md](SECURITY.md).

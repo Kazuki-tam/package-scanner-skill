@@ -1,10 +1,12 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.MAX_TIMEOUT_SECONDS = void 0;
 exports.getTimeout = getTimeout;
 exports.getBaseUrl = getBaseUrl;
 exports.requireOption = requireOption;
 const constants_1 = require("./constants");
 const cli_error_1 = require("./cli_error");
+exports.MAX_TIMEOUT_SECONDS = 3600;
 function getTimeout(value) {
     if (value === undefined) {
         return 120;
@@ -15,6 +17,10 @@ function getTimeout(value) {
     const parsed = Number(value);
     if (!Number.isFinite(parsed) || parsed <= 0) {
         (0, cli_error_1.fail)("--timeout must be a positive number");
+    }
+    // A timer takes at most 2^31 ms, and fires at once for more.
+    if (parsed > exports.MAX_TIMEOUT_SECONDS) {
+        (0, cli_error_1.fail)(`--timeout must be at most ${exports.MAX_TIMEOUT_SECONDS} seconds`);
     }
     return parsed;
 }
