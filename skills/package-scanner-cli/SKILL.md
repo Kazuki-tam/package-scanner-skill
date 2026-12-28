@@ -52,8 +52,22 @@ curl -sS --fail-with-body --max-time 120 -F "composer-lock=@composer.lock" \
 - `dockerfile`: checks the Node.js and PHP versions of its base images, and the package managers it installs.
 - `node-version-file`: checks the version in `.nvmrc` or `.node-version`.
 - `php-version-file`: checks the version in `.php-version`.
+- `accepted-vulnerabilities`: the list of vulnerabilities that a person accepted (see [Accepted vulnerabilities](#accepted-vulnerabilities)).
 
 The result has `runtime` only when a file declares a version of Node.js or PHP. Entries for PHP have `name: "php"`. A `composer.lock` only declares the range that the project accepts, so send `.php-version` or the Dockerfile to have the version checked that runs. `packageManagers` lists the declared versions of npm, pnpm, Yarn and Bun. It is empty when `package.json` was sent but no file declares one, and left out when no `package.json` was sent and the Dockerfile has none. In both cases, the package manager was not checked. To send the lockfile alone, leave out the other fields.
+
+### Accepted vulnerabilities
+
+A project can keep a list of vulnerabilities that a person decided to live with until a date, usually as `accepted-vulnerabilities.json` next to the lockfile or in `.github/`. The service does not remember it, so send it with every scan:
+
+```bash
+curl -sS --fail-with-body --max-time 120 \
+  -F "lockfile=@package-lock.json" -F "package-json=@package.json" \
+  -F "accepted-vulnerabilities=@.github/accepted-vulnerabilities.json" \
+  "https://www.package-scanner.dev/api/ci/analyze/raw?manager=npm"
+```
+
+Never add an entry, or move its date, on your own decision. The user has to name the vulnerability, the reason and the date. The helper script has no option for the list. For the format, see [Accepted vulnerabilities](reference.md#accepted-vulnerabilities).
 
 ### Metadata check (this repository clone)
 
@@ -112,7 +126,7 @@ node scripts/package_scanner.js --help
 - Reject sensitive filenames such as `.npmrc`, `auth.json`, `.env*`, and `credentials.json`
 - Reject a symbolic link that leads to a file with another name, and a `--base-url` that is not HTTPS (plain HTTP is accepted only for localhost)
 - Do not use `bun.lockb`
-- `curl` does not check the filename as the helper does. Send only a supported lockfile, `package.json`, a Dockerfile, `.nvmrc` or `.node-version`, and `.php-version`, all unchanged
+- `curl` does not check the filename as the helper does. Send only a supported lockfile, `package.json`, a Dockerfile, `.nvmrc` or `.node-version`, `.php-version`, and the list of accepted vulnerabilities, all unchanged
 - Before you send a Dockerfile, check that it contains no secrets, for example in `ENV` or `ARG`
 - Pass `--metadata-check` only when `package.json` is available. It checks npm packages only
 - For a full dependency scan, only send files after confirming it is acceptable to upload each of them to the public PackageScanner service
@@ -128,6 +142,7 @@ Always summarize:
 - Whether metadata alerts were found, if that check ran
 - Whether the declared version of Node.js or PHP needs an update, if the result has `runtime`
 - Whether the package manager itself needs an update, if `packageManagers` has entries
+- Which vulnerabilities are accepted, with their end dates, and which entries of the list had no effect (`unusedAcceptances`)
 - The most important risky package names and versions
 - The `analysisId` when the scan returned one
 

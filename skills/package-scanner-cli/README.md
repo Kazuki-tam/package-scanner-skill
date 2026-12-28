@@ -43,7 +43,7 @@ npx skills add . --skill package-scanner-cli --list
 
 - `src/` in the repository is the source of truth; `pnpm build` compiles it into `scripts/*.js`.
 - `scripts/package_scanner.js` is the CLI entry point. TypeScript may emit additional `scripts/*.js` modules; keep them together when copying or packaging the skill.
-- In arbitrary workspaces, `SKILL.md` and `reference.md` send lockfiles directly with `curl`, alone or with `composer.lock`, `package.json`, a Dockerfile, `.nvmrc` or `.node-version`, and `.php-version`. For the metadata check, and for `package.json` without a lockfile, they fall back to inline Node.js when the helper is not present next to the agent.
+- In arbitrary workspaces, `SKILL.md` and `reference.md` send lockfiles directly with `curl`, alone or with `composer.lock`, `package.json`, a Dockerfile, `.nvmrc` or `.node-version`, `.php-version`, and a list of accepted vulnerabilities. For the metadata check, and for `package.json` without a lockfile, they fall back to inline Node.js when the helper is not present next to the agent.
 
 ## Development
 
@@ -100,7 +100,7 @@ package-scanner-skill/
 - `--lockfile` only accepts `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, or `composer.lock`, and `--composer-lock` only `composer.lock`.
 - The helper rejects sensitive filenames such as `.npmrc`, `auth.json`, `.env*`, and `credentials.json`.
 - The helper refuses a symbolic link that leads to a file with another name, and a `--base-url` that is not HTTPS (plain HTTP is accepted only for localhost).
-- `curl` sends whatever file it is given. The skill tells agents to send only a supported lockfile, `package.json`, a Dockerfile without secrets, `.nvmrc` or `.node-version`, and `.php-version`.
+- `curl` sends whatever file it is given. The skill tells agents to send only a supported lockfile, `package.json`, a Dockerfile without secrets, `.nvmrc` or `.node-version`, `.php-version`, and the list of accepted vulnerabilities.
 - Never send `.npmrc`, `auth.json`, access tokens, private registry credentials, or environment files.
 - Full scans upload the content of the selected files to the public PackageScanner API, so confirm before scanning private repositories.
 - The install size check makes PackageScanner send the names and versions of all scanned packages, private ones included, to the public npm registry. It runs only when you ask for it.

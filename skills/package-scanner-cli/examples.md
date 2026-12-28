@@ -14,6 +14,7 @@ For endpoint details and portable `curl` / Node snippets, see [reference.md](ref
 - "Is the Node.js version of this project still safe?"
 - "Does our PHP version still get security fixes?"
 - "Does the pnpm version in this project have known vulnerabilities?"
+- "Scan again, but leave out the vulnerabilities we accepted"
 - "Which dependencies make `node_modules` so heavy?"
 
 ## Example agent behavior
@@ -49,6 +50,22 @@ Expected behavior:
 3. Report the findings of both together, and name the ecosystem of each package. Entries of Composer have `ecosystem: "composer"`.
 4. Report the PHP version from the `runtime` entries with `name: "php"`. If the only one has `source: "composer-lock"`, say that the version that runs was not checked.
 5. Fix Composer packages with `composer update vendor/name`, and scan again.
+
+### Accepted vulnerabilities
+
+User request:
+
+```text
+Scan this project. We accepted some vulnerabilities in .github/accepted-vulnerabilities.json.
+```
+
+Expected behavior:
+
+1. Confirm it is acceptable to upload the lockfile, `package.json`, and the list with its reasons to the public PackageScanner service.
+2. Send them with `curl -F` in one request to `/ci/analyze/raw`, with the list as `accepted-vulnerabilities`.
+3. Report the open findings first. Then name the accepted ones with their end dates.
+4. If `unusedAcceptances` has entries, report which have expired and which match nothing.
+5. Do not add entries or move dates. If a finding has no fix, propose the ID, a reason and an end date, and let the user decide.
 
 ### Scan with the metadata check
 

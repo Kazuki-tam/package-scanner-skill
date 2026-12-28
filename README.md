@@ -57,7 +57,9 @@ skills/
 
 - The published skill is portable: it sends lockfiles directly with `curl`,
   together with `package.json`, a Dockerfile or a version file when the declared
-  versions of Node.js, PHP and the package manager should be checked, and can use
+  versions of Node.js, PHP and the package manager should be checked, and with a
+  list of [accepted vulnerabilities](skills/package-scanner-cli/reference.md#accepted-vulnerabilities)
+  when the project has one. It can use
   raw HTTP calls for the rest when the helper script is not available at a
   repo-relative path.
 - TypeScript source lives under `src/`, outside the published skill directory
@@ -79,7 +81,8 @@ you pass to the public API. The helper only accepts `package.json` for
 sensitive filenames. It refuses a symbolic link that leads to a file with another
 name, and a `--base-url` that is not HTTPS (plain HTTP is accepted only for
 localhost). Scans with `curl` can also send a Dockerfile, `.nvmrc` or
-`.node-version`, and `.php-version`, without a filename check. For details and
+`.node-version`, `.php-version`, and a list of accepted vulnerabilities, without a
+filename check. For details and
 how to report vulnerabilities, see [SECURITY.md](SECURITY.md).
 
 The install size check sends no further files. The service looks up the size of
