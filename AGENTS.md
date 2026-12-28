@@ -4,7 +4,7 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## Repository purpose
 
-Public `skills` ecosystem repository that ships the `package-scanner-cli` skill. The skill lets coding agents call the public PackageScanner HTTP API (`https://www.package-scanner.dev/api`) to scan npm manifests/lockfiles, search for malware history, inspect registry metadata, and check vulnerabilities.
+Public `skills` ecosystem repository that ships the `package-scanner-cli` skill. The skill lets coding agents call the public PackageScanner HTTP API (`https://www.package-scanner.dev/api`) to scan npm manifests/lockfiles and `composer.lock`, search for malware history, inspect registry metadata, and check vulnerabilities.
 
 ## Dev environment
 
@@ -85,8 +85,10 @@ Two-layer layout: **TypeScript source** lives outside the published skill; the *
 
 Analyze-payload rules enforced in `createAnalyzePayload` (see `src/analyze_payload.ts`):
 
-- Supported lockfiles only: `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`. `bun.lockb` is explicitly rejected.
+- Supported lockfiles only: `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `composer.lock`. `bun.lockb` is explicitly rejected.
 - Manager is inferred from lockfile basename; can be overridden with `--manager`.
+- `--composer-lock` takes a `composer.lock` next to an npm lockfile. `--manager composer` goes only with a `composer.lock`.
+- `--install-size` needs an npm file.
 - `--metadata-check` requires `--package-json`.
 
 ## Project conventions & guardrails
@@ -94,7 +96,7 @@ Analyze-payload rules enforced in `createAnalyzePayload` (see `src/analyze_paylo
 From `CONTRIBUTING.md` / `SECURITY.md` / `SKILL.md` — these shape what you can and cannot add:
 
 - **Zero runtime dependencies.** Helper must use only Node.js stdlib. Do not introduce runtime packages; dev-only tools (oxlint, oxfmt, vitest, typescript, @types/node) are the only dependencies.
-- **Never read or transmit** `.npmrc`, auth tokens, env files, or registry credentials. Only operate on files explicitly passed via flags — no recursive workspace collection.
+- **Never read or transmit** `.npmrc`, `auth.json`, auth tokens, env files, or registry credentials. Only operate on files explicitly passed via flags — no recursive workspace collection.
 - All outbound requests must have explicit, bounded timeouts (default 120s via `--timeout`).
 - `src/` is the source of truth; the built JS in `skills/.../scripts/` **must** be rebuilt and committed together.
 - When changing request behavior / data sent to the API, update all of: `README.md`, `skills/package-scanner-cli/README.md`, `skills/package-scanner-cli/SKILL.md`, `skills/package-scanner-cli/reference.md`, `skills/package-scanner-cli/examples.md` (if needed), `SECURITY.md`.

@@ -5,11 +5,14 @@ For endpoint details and portable `curl` / Node snippets, see [reference.md](ref
 ## Trigger phrases
 
 - "Check this `pnpm-lock.yaml` for security issues"
+- "Scan this Laravel project, npm and Composer"
+- "Does our `composer.lock` have vulnerable packages?"
 - "Are there any risky dependencies in `package.json`?"
 - "Is `event-stream@3.3.6` flagged as malware?"
-- "Look up this npm package for vulnerabilities or suspicious release timing"
+- "Look up this npm or Packagist package for vulnerabilities or suspicious release timing"
 - "Check supply-chain risk with the CLI"
 - "Is the Node.js version of this project still safe?"
+- "Does our PHP version still get security fixes?"
 - "Does the pnpm version in this project have known vulnerabilities?"
 - "Which dependencies make `node_modules` so heavy?"
 
@@ -30,6 +33,22 @@ Expected behavior:
 3. Report the number of scanned packages (`summary.total`), malware count, vulnerability count, and `analysisId`.
 4. If the result has `runtime`, report whether the declared Node.js version needs an update. Without `runtime`, the Node.js version was not checked. Do the same with `packageManagers` for the package manager itself, which was not checked either when the list is missing or empty.
 5. If the request failed, or `summary.vulnerabilityUncheckedCount`, `summary.runtimeUncheckedCount` or `summary.packageManagerUncheckedCount` is above `0`, do not report the project as clean. A package manager that is only `not-covered` is an exception: say that it could not be checked.
+
+### Project with npm and Composer
+
+User request:
+
+```text
+Check the dependencies of this Laravel project.
+```
+
+Expected behavior:
+
+1. Confirm it is acceptable to upload the lockfiles, `package.json`, and `.php-version` to the public PackageScanner service. Never send `auth.json`.
+2. Send them with `curl -F` in one request to `/ci/analyze/raw`, with `composer.lock` as `composer-lock` and the `manager` of the npm lockfile.
+3. Report the findings of both together, and name the ecosystem of each package. Entries of Composer have `ecosystem: "composer"`.
+4. Report the PHP version from the `runtime` entries with `name: "php"`. If the only one has `source: "composer-lock"`, say that the version that runs was not checked.
+5. Fix Composer packages with `composer update vendor/name`, and scan again.
 
 ### Scan with the metadata check
 
