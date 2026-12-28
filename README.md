@@ -3,9 +3,9 @@
 Public `skills` ecosystem repository for `package-scanner-cli`.
 
 This skill helps coding agents use the public PackageScanner service to scan npm
-manifests and lockfiles, search packages for malware history, inspect registry
-metadata signals, check published vulnerabilities, and find the dependencies that
-make an install heavy.
+and Composer (PHP) lockfiles and npm manifests, search packages for malware
+history, inspect registry metadata signals, check published vulnerabilities, and
+find the npm dependencies that make an install heavy.
 
 ## Install with `skills`
 
@@ -56,9 +56,10 @@ skills/
 ## Notes
 
 - The published skill is portable: it sends lockfiles directly with `curl`,
-  together with `package.json` when the declared versions of Node.js and the
-  package manager should be checked, and can use raw HTTP calls for the rest when the helper script is not available at
-  a repo-relative path.
+  together with `package.json`, a Dockerfile or a version file when the declared
+  versions of Node.js, PHP and the package manager should be checked, and can use
+  raw HTTP calls for the rest when the helper script is not available at a
+  repo-relative path.
 - TypeScript source lives under `src/`, outside the published skill directory
   root that users copy.
 - The distributed helper is built into `skills/package-scanner-cli/scripts/`.
@@ -73,12 +74,13 @@ skills/
 Summary: the helper uses only Node.js stdlib; full scans upload selected files
 you pass to the public API. The helper only accepts `package.json` for
 `--package-json` and `package-lock.json` / `pnpm-lock.yaml` / `yarn.lock` /
-`bun.lock` for `--lockfile`, and it rejects `.npmrc`, `.env*`, and similar
+`bun.lock` / `composer.lock` for `--lockfile` and `composer.lock` for
+`--composer-lock`, and it rejects `.npmrc`, `auth.json`, `.env*`, and similar
 sensitive filenames. It refuses a symbolic link that leads to a file with another
 name, and a `--base-url` that is not HTTPS (plain HTTP is accepted only for
-localhost). Scans with `curl` can also send a Dockerfile and `.nvmrc` or
-`.node-version`, without a filename check. For details and how to report
-vulnerabilities, see [SECURITY.md](SECURITY.md).
+localhost). Scans with `curl` can also send a Dockerfile, `.nvmrc` or
+`.node-version`, and `.php-version`, without a filename check. For details and
+how to report vulnerabilities, see [SECURITY.md](SECURITY.md).
 
 The install size check sends no further files. The service looks up the size of
 each scanned package in the public npm registry, by name and version.

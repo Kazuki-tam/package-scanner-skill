@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import {
+  COMPOSER_LOCKFILE_BASENAME,
   FORBIDDEN_UPLOAD_BASENAMES,
   FORBIDDEN_UPLOAD_PATTERNS,
   LOCKFILE_TO_MANAGER,
@@ -12,11 +13,12 @@ import { fail } from "./cli_error";
 import { readText, resolveRealPath } from "./read_text";
 import type { CommandOptions, JsonObject, ReadTextFn, ResolveRealPathFn } from "./types";
 
-type AnalyzeFileOption = "--lockfile" | "--package-json";
+type AnalyzeFileOption = "--lockfile" | "--package-json" | "--composer-lock";
 
 const ALLOWED_ANALYZE_BASENAMES: Record<AnalyzeFileOption, ReadonlySet<string>> = {
   "--lockfile": SUPPORTED_LOCKFILE_NAMES,
   "--package-json": new Set([SUPPORTED_PACKAGE_JSON_BASENAME]),
+  "--composer-lock": new Set([COMPOSER_LOCKFILE_BASENAME]),
 };
 
 export function inferManager(lockfilePath: string): string | null {
@@ -40,7 +42,11 @@ function getInvalidAnalyzeBasenameMessage(optionName: AnalyzeFileOption): string
     return `--package-json only accepts files named ${SUPPORTED_PACKAGE_JSON_BASENAME}.`;
   }
 
-  return "--lockfile only accepts package-lock.json, pnpm-lock.yaml, yarn.lock, or bun.lock.";
+  if (optionName === "--composer-lock") {
+    return `--composer-lock only accepts files named ${COMPOSER_LOCKFILE_BASENAME}.`;
+  }
+
+  return "--lockfile only accepts package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, or composer.lock.";
 }
 
 function validateAnalyzeBasename(optionName: AnalyzeFileOption, fileName: string): void {
@@ -84,11 +90,12 @@ export function createAnalyzePayload(
 ): JsonObject {
   const lockfile = typeof options.lockfile === "string" ? options.lockfile : undefined;
   const packageJson = typeof options.packageJson === "string" ? options.packageJson : undefined;
+  const composerLock = typeof options.composerLock === "string" ? options.composerLock : undefined;
   const explicitManager = typeof options.manager === "string" ? options.manager : undefined;
   const manager = explicitManager ?? (lockfile ? inferManager(lockfile) : null);
 
-  if (!lockfile && !packageJson) {
-    fail("Provide --lockfile and/or --package-json.");
+  if (!lockfile && !packageJson && !composerLock) {
+    fail("Provide --lockfile, --composer-lock and/or --package-json.");
   }
 
   if (lockfile) {
@@ -99,12 +106,32 @@ export function createAnalyzePayload(
     validateAnalyzeFilePath("--package-json", packageJson, resolveRealPathFn);
   }
 
+  if (composerLock) {
+    validateAnalyzeFilePath("--composer-lock", composerLock, resolveRealPathFn);
+  }
+
   if (lockfile && !manager) {
     fail("Could not infer package manager. Pass --manager explicitly.");
   }
 
   if (manager && !PACKAGE_MANAGERS.has(manager)) {
-    fail("--manager must be one of npm, pnpm, yarn, bun.");
+    fail("--manager must be one of npm, pnpm, yarn, bun, composer.");
+  }
+
+  const isComposerLockfile = lockfile !== undefined && inferManager(lockfile) === "composer";
+
+  if (lockfile && isComposerLockfile !== (manager === "composer")) {
+    fail("--manager composer goes with a composer.lock, and with no other lockfile.");
+  }
+
+  if (isComposerLockfile && composerLock) {
+    fail("Pass the composer.lock only once.");
+  }
+
+  if (options.installSize && !packageJson && (!lockfile || isComposerLockfile)) {
+    fail(
+      "--install-size needs an npm lockfile or package.json. Packagist does not tell the sizes.",
+    );
   }
 
   if (options.metadataCheck && !packageJson) {
@@ -120,6 +147,10 @@ export function createAnalyzePayload(
 
   if (packageJson) {
     payload.packageJsonContent = readTextFn(packageJson);
+  }
+
+  if (composerLock) {
+    payload.composerLockContent = readTextFn(composerLock);
   }
 
   if (options.metadataCheck || options.installSize) {

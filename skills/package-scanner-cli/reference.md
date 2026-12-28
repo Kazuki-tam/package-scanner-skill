@@ -42,6 +42,24 @@ curl -sS --fail-with-body --max-time 120 --data-binary "@pnpm-lock.yaml" \
   "https://www.package-scanner.dev/api/ci/analyze/raw?manager=pnpm"
 ```
 
+### Analyze a project with npm and Composer
+
+```bash
+curl -sS --fail-with-body --max-time 120 \
+  -F "lockfile=@package-lock.json" -F "package-json=@package.json" \
+  -F "composer-lock=@composer.lock" -F "php-version-file=@.php-version" \
+  "https://www.package-scanner.dev/api/ci/analyze/raw?manager=npm"
+```
+
+Leave out the fields of files that the project does not have.
+
+### Analyze a `composer.lock` alone
+
+```bash
+curl -sS --fail-with-body --max-time 120 -F "composer-lock=@composer.lock" \
+  "https://www.package-scanner.dev/api/ci/analyze/raw?manager=composer"
+```
+
 ### Run the metadata check
 
 ```bash
@@ -67,7 +85,10 @@ curl -fsS "https://www.package-scanner.dev/api/package/metadata?name=react&versi
 
 ```bash
 curl -fsS "https://www.package-scanner.dev/api/package/vulnerabilities?name=lodash&version=4.17.20"
+curl -fsS "https://www.package-scanner.dev/api/package/vulnerabilities?name=guzzlehttp/guzzle&version=7.4.0"
 ```
+
+`name` is a package of Composer when it has the form `vendor/name` without an `@`, and one of npm otherwise. This holds for all three single package checks.
 
 ### Re-open an existing report
 
@@ -133,19 +154,21 @@ JS
 - `GET /package/vulnerabilities?name=<pkg>&version=<ver>`
 - `GET /report/<analysisId>`
 - `GET /report/<analysisId>/install-size?limit=<1-100>`
-- `POST /ci/analyze/raw?manager=<npm|pnpm|yarn|bun>`
+- `POST /ci/analyze/raw?manager=<npm|pnpm|yarn|bun|composer>`
 - `POST /ci/analyze`
 
 ## `POST /ci/analyze/raw`
 
 Send the files as a multipart form (`curl -F`), each one unchanged:
 
-| Field               | File                                                           | Required |
-| ------------------- | -------------------------------------------------------------- | -------- |
-| `lockfile`          | `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock` | yes      |
-| `package-json`      | `package.json`                                                 | no       |
-| `dockerfile`        | Dockerfile                                                     | no       |
-| `node-version-file` | `.nvmrc` or `.node-version`                                    | no       |
+| Field               | File                                                           | Required                            |
+| ------------------- | -------------------------------------------------------------- | ----------------------------------- |
+| `lockfile`          | `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock` | yes, except with `manager=composer` |
+| `composer-lock`     | `composer.lock`                                                | with `manager=composer`             |
+| `package-json`      | `package.json`                                                 | no                                  |
+| `dockerfile`        | Dockerfile                                                     | no                                  |
+| `node-version-file` | `.nvmrc` or `.node-version`                                    | no                                  |
+| `php-version-file`  | `.php-version`                                                 | no                                  |
 
 Each field takes one file. The limit is 4.5 MB for the whole request.
 
@@ -153,8 +176,8 @@ A lockfile alone can also be the request body itself. Use `--data-binary` for th
 
 Query parameters, not form fields:
 
-- `manager` is required.
-- `privateScopes` is optional and names your private npm scopes, for example `privateScopes=@acme`. Packages in these scopes are not checked for vulnerabilities, and count in `summary.vulnerabilityUncheckedCount`.
+- `manager` is required. With an npm lockfile and a `composer.lock`, it is the one of the npm lockfile.
+- `privateScopes` is optional and names your private npm scopes, for example `privateScopes=@acme`. For Composer, `@acme` stands for the packages of the vendor `acme/`. Packages in these scopes are not checked for vulnerabilities, and count in `summary.vulnerabilityUncheckedCount`.
 
 ```json
 {
@@ -172,9 +195,10 @@ Query parameters, not form fields:
 }
 ```
 
+- `ecosystems` lists what was read: `npm`, `composer`, or both. Packages and findings of Composer have `ecosystem: "composer"`. For npm, it is left out.
 - `packages` lists only the packages with a malware or vulnerability finding. `omittedPackageCount` is the number left out.
 - `GET /report/<analysisId>` returns the full package list for about 30 minutes.
-- `runtime` is present only when a file sent with the lockfile declares a Node.js version. See [Node.js version check](#nodejs-version-check).
+- `runtime` is present only when a file declares a version of Node.js or PHP. See [Node.js and PHP version check](#nodejs-and-php-version-check).
 - `packageManagers` lists the versions of npm, pnpm, Yarn and Bun that `package-json` or `dockerfile` declares. It is empty when `package-json` was sent but none is declared, and left out when `package-json` was not sent and `dockerfile` has none. Either way, the package manager was not checked. See [Package manager check](#package-manager-check).
 - `yarn.lock`, and `package-lock.json` from npm 6 or older, do not record which packages are direct dependencies. Send `package-json` as well, otherwise they are guessed.
 - It does not run the metadata check. Use `POST /ci/analyze` with `enableMetadataCheck` for that.
@@ -182,16 +206,22 @@ Query parameters, not form fields:
 
 Errors, none of which is a clean result:
 
-- `400` `NO_FILE`: the `lockfile` field is missing, or a file is empty.
+- `400` `NO_FILE`: the lockfile that `manager` names is missing, or a file is empty.
 - `400` `UNSUPPORTED_TYPE`: the form has an unknown field name.
 - `400` `TOO_MANY_FILES`: the form has two files of the same kind.
+- `400` `DUPLICATE_COMPOSER_LOCK`: the `composer.lock` was sent as `lockfile` and as `composer-lock`.
 - `400` with another `code`: `manager` is missing or unknown, or a file could not be read, for example `INVALID_LOCKFILE` or `INVALID_PACKAGE_JSON`.
 - `413` `FILE_TOO_LARGE`: the files are larger than 4.5 MB together. The body can be plain text instead of JSON, so go by the HTTP status.
 - `422`: no package was found, so nothing was checked. Check `manager`, and that the file was sent unchanged.
 
-## Node.js version check
+## Node.js and PHP version check
 
-`POST /ci/analyze/raw` checks the Node.js versions declared in `package-json`, `dockerfile`, and `node-version-file`. `POST /ci/analyze` checks those in `packageJsonContent`. A lockfile does not declare one.
+Both endpoints check the versions that the files declare:
+
+- Node.js: `package-json`, `dockerfile`, and `node-version-file`. An npm lockfile does not declare one.
+- PHP: `composer-lock`, `dockerfile`, and `php-version-file`. Its entries have `name: "php"`, which is left out for Node.js.
+
+A `composer.lock` only holds the range that the project accepts, such as `^8.2`, not the version that runs. It is usually `allows-vulnerable`, and never changes the verdict.
 
 ```json
 {
@@ -217,7 +247,7 @@ Errors, none of which is a clean result:
 - `end-of-life`: the release line gets no more security fixes. Move to `fixedVersion`.
 - `allows-vulnerable`: the range, for example `>=22` in `engines.node`, also allows vulnerable versions. `safeRange` does not.
 - `floating`: the value, for example `lts/*`, does not pin a version, so an older installation can still be vulnerable.
-- `unknown`: the version could not be checked, which is not a clean result. `unknownReason` says why.
+- `unknown`: the version could not be checked, which is not a clean result. `unknownReason` says why. `distribution-build` is a PHP package of Debian or Ubuntu, which get fixes without a new version number.
 
 `summary.runtimeIssueCount` does not count `allows-vulnerable`, `floating`, or `unknown`, so read `runtime` even when it is `0`. `summary.runtimeUncheckedCount` is the number of `unknown` entries, omitted when there are none.
 
@@ -266,7 +296,11 @@ Use it for the metadata check, or for `package.json` without a lockfile.
 {
   "lockfileContent": "...optional...",
   "manager": "npm",
+  "composerLockContent": "...optional...",
   "packageJsonContent": "...optional...",
+  "dockerfileContent": "...optional...",
+  "nodeVersionContent": "...optional...",
+  "phpVersionContent": "...optional...",
   "options": {
     "enableMetadataCheck": true,
     "enableInstallSize": true
@@ -276,17 +310,20 @@ Use it for the metadata check, or for `package.json` without a lockfile.
 
 Rules:
 
-- At least one of `lockfileContent` or `packageJsonContent` is required.
+- At least one of the files is required.
 - `manager` is required when `lockfileContent` is present.
 - `enableMetadataCheck` requires `packageJsonContent`.
-- `enableInstallSize` adds `installSize` to the response, with the 10 heaviest direct dependencies. This endpoint stores no report, so its `analysisId` does not work with `GET /report/<analysisId>`.
+- `enableInstallSize` needs an npm lockfile or `package.json`. It adds `installSize` to the response, with the 10 heaviest direct dependencies. This endpoint stores no report, so its `analysisId` does not work with `GET /report/<analysisId>`.
 - Helper CLI validation accepts only `package.json` for `--package-json`.
-- Helper CLI validation accepts only `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, or `bun.lock` for `--lockfile`.
-- Helper CLI validation rejects sensitive filenames such as `.npmrc`, `.env*`, and `credentials.json`.
+- Helper CLI validation accepts only `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, or `composer.lock` for `--lockfile`, and only `composer.lock` for `--composer-lock`. Use `--composer-lock` next to an npm lockfile. The helper has no option for a Dockerfile or a version file.
+- `composer.json` is not supported.
+- Helper CLI validation rejects sensitive filenames such as `.npmrc`, `auth.json`, `.env*`, and `credentials.json`.
 - The helper refuses a symbolic link that leads to a file with another name, and a `--base-url` that is not HTTPS (plain HTTP is accepted only for localhost).
 - `bun.lockb` is not supported.
 
 ## Install size
+
+For npm packages only, because Packagist does not tell the sizes. A scan of a `composer.lock` alone gets `400` `INSTALL_SIZE_UNAVAILABLE`.
 
 `GET /report/<analysisId>/install-size` takes the `analysisId` of a lockfile scan (`POST /ci/analyze/raw`), for about 30 minutes after it. `limit` is the number of dependencies to list, 10 by default. `POST /ci/analyze` returns the same data as `installSize`, without `analysisId`.
 

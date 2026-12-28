@@ -30,6 +30,35 @@ describe("createAnalyzePayload", () => {
     });
   });
 
+  it("sends a composer.lock alone, or with the files of npm", () => {
+    const read = (filePath: string) => `${filePath}-content`;
+
+    expect(createAnalyzePayload({ lockfile: "composer.lock" }, read)).toEqual({
+      lockfileContent: "composer.lock-content",
+      manager: "composer",
+    });
+    expect(createAnalyzePayload({ composerLock: "composer.lock" }, read)).toEqual({
+      composerLockContent: "composer.lock-content",
+    });
+    expect(
+      createAnalyzePayload(
+        {
+          lockfile: "package-lock.json",
+          packageJson: "package.json",
+          composerLock: "api/composer.lock",
+          installSize: true,
+        },
+        read,
+      ),
+    ).toEqual({
+      lockfileContent: "package-lock.json-content",
+      manager: "npm",
+      packageJsonContent: "package.json-content",
+      composerLockContent: "api/composer.lock-content",
+      options: { enableInstallSize: true },
+    });
+  });
+
   it("asks for the install size, with a lockfile alone too", () => {
     const read = () => "content";
 
@@ -60,26 +89,50 @@ describe("createAnalyzePayload", () => {
   });
 
   it.each([
-    [{}, "Provide --lockfile and/or --package-json."],
+    [{}, "Provide --lockfile, --composer-lock and/or --package-json."],
     [
       {
         lockfile: "/tmp/unknown.lock",
       },
-      "--lockfile only accepts package-lock.json, pnpm-lock.yaml, yarn.lock, or bun.lock.",
+      "--lockfile only accepts package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, or composer.lock.",
     ],
     [
       {
         lockfile: "/tmp/custom.lock",
         manager: "bun",
       },
-      "--lockfile only accepts package-lock.json, pnpm-lock.yaml, yarn.lock, or bun.lock.",
+      "--lockfile only accepts package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, or composer.lock.",
     ],
     [
       {
         lockfile: "/tmp/package-lock.json",
         manager: "composer",
       },
-      "--manager must be one of npm, pnpm, yarn, bun.",
+      "--manager composer goes with a composer.lock, and with no other lockfile.",
+    ],
+    [
+      { lockfile: "/tmp/composer.lock", manager: "npm" },
+      "--manager composer goes with a composer.lock, and with no other lockfile.",
+    ],
+    [
+      { lockfile: "/tmp/package-lock.json", manager: "cargo" },
+      "--manager must be one of npm, pnpm, yarn, bun, composer.",
+    ],
+    [
+      { lockfile: "/tmp/composer.lock", composerLock: "/tmp/composer.lock" },
+      "Pass the composer.lock only once.",
+    ],
+    [
+      { composerLock: "/tmp/composer.json" },
+      "--composer-lock only accepts files named composer.lock.",
+    ],
+    [
+      { composerLock: "/tmp/auth.json" },
+      "Refusing to send sensitive file via --composer-lock: auth.json",
+    ],
+    [
+      { composerLock: "/tmp/composer.lock", installSize: true },
+      "--install-size needs an npm lockfile or package.json. Packagist does not tell the sizes.",
     ],
     [
       {

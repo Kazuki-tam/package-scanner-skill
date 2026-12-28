@@ -17,7 +17,7 @@ Commands:
   vulnerabilities --name <package> [--version <version>]
   report --analysis-id <id>
   install-size --analysis-id <id> [--limit <1-100>]
-  analyze [--lockfile <path>] [--package-json <path>] [--manager <npm|pnpm|yarn|bun>] [--metadata-check] [--install-size]
+  analyze [--lockfile <path>] [--composer-lock <path>] [--package-json <path>] [--manager <npm|pnpm|yarn|bun|composer>] [--metadata-check] [--install-size]
 
 Common options:
   --base-url <url>   PackageScanner API base URL (HTTPS, or HTTP on localhost)
