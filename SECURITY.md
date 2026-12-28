@@ -14,8 +14,8 @@ Security fixes are applied to the latest version on the default branch. Older sn
 
 ## Data handling expectations
 
-- Full scans may upload a selected lockfile of npm, a `composer.lock` or both, and optionally `package.json`, a Dockerfile, `.nvmrc` or `.node-version`, and `.php-version` to `https://www.package-scanner.dev/api`
-- Lockfile scans with `curl` send the selected files, unchanged, to the same service. `curl` does not validate the filename, so the skill tells agents to send only supported lockfiles, `package.json`, a Dockerfile, `.nvmrc` or `.node-version`, and `.php-version`, and to check a Dockerfile for secrets first
+- Full scans may upload a selected lockfile of npm, a `composer.lock` or both, and optionally `package.json`, a Dockerfile, `.nvmrc` or `.node-version`, `.php-version`, and a list of accepted vulnerabilities with its reasons to `https://www.package-scanner.dev/api`
+- Lockfile scans with `curl` send the selected files, unchanged, to the same service. `curl` does not validate the filename, so the skill tells agents to send only supported lockfiles, `package.json`, a Dockerfile, `.nvmrc` or `.node-version`, `.php-version`, and the list of accepted vulnerabilities, and to check a Dockerfile for secrets first
 - Single-package lookups send only the package name and optional version
 - The install size check (`install-size`, `analyze --install-size`) sends no further files. PackageScanner then asks the public npm registry for the size of each scanned package, which sends the names and versions of all packages, private ones included, to the registry
 - The helper must not read or transmit `.npmrc`, `auth.json`, tokens, environment files, or private registry credentials unless a contributor intentionally changes the code to do so

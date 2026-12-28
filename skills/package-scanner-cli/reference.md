@@ -60,6 +60,15 @@ curl -sS --fail-with-body --max-time 120 -F "composer-lock=@composer.lock" \
   "https://www.package-scanner.dev/api/ci/analyze/raw?manager=composer"
 ```
 
+### Analyze with a list of accepted vulnerabilities
+
+```bash
+curl -sS --fail-with-body --max-time 120 \
+  -F "lockfile=@package-lock.json" -F "package-json=@package.json" \
+  -F "accepted-vulnerabilities=@.github/accepted-vulnerabilities.json" \
+  "https://www.package-scanner.dev/api/ci/analyze/raw?manager=npm"
+```
+
 ### Run the metadata check
 
 ```bash
@@ -161,14 +170,15 @@ JS
 
 Send the files as a multipart form (`curl -F`), each one unchanged:
 
-| Field               | File                                                           | Required                            |
-| ------------------- | -------------------------------------------------------------- | ----------------------------------- |
-| `lockfile`          | `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock` | yes, except with `manager=composer` |
-| `composer-lock`     | `composer.lock`                                                | with `manager=composer`             |
-| `package-json`      | `package.json`                                                 | no                                  |
-| `dockerfile`        | Dockerfile                                                     | no                                  |
-| `node-version-file` | `.nvmrc` or `.node-version`                                    | no                                  |
-| `php-version-file`  | `.php-version`                                                 | no                                  |
+| Field                      | File                                                                 | Required                            |
+| -------------------------- | -------------------------------------------------------------------- | ----------------------------------- |
+| `lockfile`                 | `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`       | yes, except with `manager=composer` |
+| `composer-lock`            | `composer.lock`                                                      | with `manager=composer`             |
+| `package-json`             | `package.json`                                                       | no                                  |
+| `dockerfile`               | Dockerfile                                                           | no                                  |
+| `node-version-file`        | `.nvmrc` or `.node-version`                                          | no                                  |
+| `php-version-file`         | `.php-version`                                                       | no                                  |
+| `accepted-vulnerabilities` | JSON list, see [Accepted vulnerabilities](#accepted-vulnerabilities) | no                                  |
 
 Each field takes one file. The limit is 4.5 MB for the whole request.
 
@@ -209,10 +219,41 @@ Errors, none of which is a clean result:
 - `400` `NO_FILE`: the lockfile that `manager` names is missing, or a file is empty.
 - `400` `UNSUPPORTED_TYPE`: the form has an unknown field name.
 - `400` `TOO_MANY_FILES`: the form has two files of the same kind.
+- `400` `VALIDATION_ERROR`: for example, the list of accepted vulnerabilities is not valid JSON, or an entry is not valid.
 - `400` `DUPLICATE_COMPOSER_LOCK`: the `composer.lock` was sent as `lockfile` and as `composer-lock`.
 - `400` with another `code`: `manager` is missing or unknown, or a file could not be read, for example `INVALID_LOCKFILE` or `INVALID_PACKAGE_JSON`.
 - `413` `FILE_TOO_LARGE`: the files are larger than 4.5 MB together. The body can be plain text instead of JSON, so go by the HTTP status.
 - `422`: no package was found, so nothing was checked. Check `manager`, and that the file was sent unchanged.
+
+## Accepted vulnerabilities
+
+A JSON array of up to 200 vulnerabilities that a person accepted. Send the file as `accepted-vulnerabilities` to `POST /ci/analyze/raw`, or the array as `options.acceptedVulnerabilities` to `POST /ci/analyze`. Nothing is remembered between requests.
+
+```json
+[
+  {
+    "id": "GHSA-xxxx-xxxx-xxxx",
+    "package": "example",
+    "reason": "Only used by the build",
+    "expires": "2027-03-31"
+  }
+]
+```
+
+- `id` (required): the ID of the advisory, or an alias such as the CVE.
+- `package` (optional): the package name. Without it, the entry holds for every package.
+- `reason` (required): up to 300 characters. It is sent to the service and appears in the report, so it must not hold anything confidential.
+- `expires` (required): the last day the entry holds, in UTC.
+
+An entry without a required field, or with any other field, is refused. Malware cannot be accepted, and neither can a version of Node.js, PHP or the package manager.
+
+In the result:
+
+- An accepted finding stays in `vulnerabilities`, with `accepted: { "reason", "expires" }`, and in `summary.vulnerabilityCount`. `assessment.verdict` leaves it out, and `assessment.acceptedCount` tells how many there are.
+- `unusedAcceptances` lists the entries without effect. `status: "expired"`: the finding counts again, so ask the user to decide anew. `status: "unmatched"`: the scan has no such finding, because it was fixed or the entry has a typing error. Suggest removing it.
+- An entry without a match is not always listed there: not when a package it could be about was not checked, and not when only a `package.json` was sent.
+
+The [guide](https://www.package-scanner.dev/guide/accepted-vulnerabilities) explains when to accept a vulnerability and how to review changes to the list.
 
 ## Node.js and PHP version check
 
@@ -303,7 +344,8 @@ Use it for the metadata check, or for `package.json` without a lockfile.
   "phpVersionContent": "...optional...",
   "options": {
     "enableMetadataCheck": true,
-    "enableInstallSize": true
+    "enableInstallSize": true,
+    "acceptedVulnerabilities": []
   }
 }
 ```
@@ -315,7 +357,7 @@ Rules:
 - `enableMetadataCheck` requires `packageJsonContent`.
 - `enableInstallSize` needs an npm lockfile or `package.json`. It adds `installSize` to the response, with the 10 heaviest direct dependencies. This endpoint stores no report, so its `analysisId` does not work with `GET /report/<analysisId>`.
 - Helper CLI validation accepts only `package.json` for `--package-json`.
-- Helper CLI validation accepts only `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, or `composer.lock` for `--lockfile`, and only `composer.lock` for `--composer-lock`. Use `--composer-lock` next to an npm lockfile. The helper has no option for a Dockerfile or a version file.
+- Helper CLI validation accepts only `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, or `composer.lock` for `--lockfile`, and only `composer.lock` for `--composer-lock`. Use `--composer-lock` next to an npm lockfile. The helper has no option for a Dockerfile, a version file or a list of accepted vulnerabilities.
 - `composer.json` is not supported.
 - Helper CLI validation rejects sensitive filenames such as `.npmrc`, `auth.json`, `.env*`, and `credentials.json`.
 - The helper refuses a symbolic link that leads to a file with another name, and a `--base-url` that is not HTTPS (plain HTTP is accepted only for localhost).
