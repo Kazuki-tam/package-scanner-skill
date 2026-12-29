@@ -1,5 +1,6 @@
 import { createAnalyzePayload } from "./analyze_payload";
 import { fail } from "./cli_error";
+import { ECOSYSTEMS } from "./constants";
 import { getBaseUrl, getTimeout, requireOption } from "./options";
 import { parseArgv } from "./argv";
 import { printJson, printUsage } from "./print";
@@ -47,6 +48,16 @@ function getOptionalString(value: string | boolean | undefined): string | undefi
   return typeof value === "string" ? value : undefined;
 }
 
+/** npm and PyPI have different packages with the same names, so a wrong value must not be ignored. */
+function getEcosystem(options: CommandOptions): string | undefined {
+  const ecosystem = getOptionalString(options.ecosystem);
+
+  if (ecosystem !== undefined && !ECOSYSTEMS.includes(ecosystem)) {
+    fail(`--ecosystem must be one of ${ECOSYSTEMS.join(", ")}.`);
+  }
+  return ecosystem;
+}
+
 async function fetchNamedPackageJson(
   pathname: string,
   { baseUrl, context, options, timeout }: CommandRuntime,
@@ -54,6 +65,7 @@ async function fetchNamedPackageJson(
   const url = buildUrl(baseUrl, pathname, {
     name: requireOption(options, "name"),
     version: getOptionalString(options.version),
+    ecosystem: getEcosystem(options),
   });
   await fetchAndPrintJson("GET", url, context, { timeout });
 }

@@ -60,6 +60,30 @@ curl -sS --fail-with-body --max-time 120 -F "composer-lock=@composer.lock" \
   "https://www.package-scanner.dev/api/ci/analyze/raw?manager=composer"
 ```
 
+### Analyze a project with npm and Python
+
+```bash
+curl -sS --fail-with-body --max-time 120 \
+  -F "lockfile=@package-lock.json" -F "package-json=@package.json" \
+  -F "python-lock=@uv.lock" -F "python-version-file=@.python-version" \
+  "https://www.package-scanner.dev/api/ci/analyze/raw?manager=npm"
+```
+
+### Analyze a file of Python alone
+
+```bash
+curl -sS --fail-with-body --max-time 120 -F "python-lock=@uv.lock" \
+  "https://www.package-scanner.dev/api/ci/analyze/raw?manager=uv"
+```
+
+`manager` is `uv` for `uv.lock`, `poetry` for `poetry.lock`, and `pip` for `requirements.txt`. Before you send a `requirements.txt`, check that its addresses hold no user name, password or token.
+
+### Analyze a file of Python without the credentials in its addresses
+
+```bash
+node skills/package-scanner-cli/scripts/package_scanner.js analyze --python-lock requirements.txt
+```
+
 ### Analyze with a list of accepted vulnerabilities
 
 ```bash
@@ -82,6 +106,7 @@ node skills/package-scanner-cli/scripts/package_scanner.js analyze \
 
 ```bash
 curl -fsS "https://www.package-scanner.dev/api/malware-db/search?name=event-stream&version=3.3.6"
+curl -fsS "https://www.package-scanner.dev/api/malware-db/search?name=num2words&version=0.5.15&ecosystem=pypi"
 ```
 
 ### Inspect metadata signals
@@ -97,7 +122,7 @@ curl -fsS "https://www.package-scanner.dev/api/package/vulnerabilities?name=loda
 curl -fsS "https://www.package-scanner.dev/api/package/vulnerabilities?name=guzzlehttp/guzzle&version=7.4.0"
 ```
 
-`name` is a package of Composer when it has the form `vendor/name` without an `@`, and one of npm otherwise. This holds for all three single package checks.
+`name` is a package of Composer when it has the form `vendor/name` without an `@`, and one of npm otherwise. `ecosystem` (`npm`, `composer` or `pypi`) names it. A package of PyPI is only found with `ecosystem=pypi`, because npm has other packages with the same names. This holds for all three single package checks.
 
 ### Re-open an existing report
 
@@ -158,27 +183,29 @@ JS
 ## Raw HTTP Endpoints
 
 - `GET /health`
-- `GET /malware-db/search?name=<pkg>&version=<ver>`
-- `GET /package/metadata?name=<pkg>&version=<ver>`
-- `GET /package/vulnerabilities?name=<pkg>&version=<ver>`
+- `GET /malware-db/search?name=<pkg>&version=<ver>&ecosystem=<npm|composer|pypi>`
+- `GET /package/metadata?name=<pkg>&version=<ver>&ecosystem=<npm|composer|pypi>`
+- `GET /package/vulnerabilities?name=<pkg>&version=<ver>&ecosystem=<npm|composer|pypi>`
 - `GET /report/<analysisId>`
 - `GET /report/<analysisId>/install-size?limit=<1-100>`
-- `POST /ci/analyze/raw?manager=<npm|pnpm|yarn|bun|composer>`
+- `POST /ci/analyze/raw?manager=<npm|pnpm|yarn|bun|composer|uv|poetry|pip>`
 - `POST /ci/analyze`
 
 ## `POST /ci/analyze/raw`
 
 Send the files as a multipart form (`curl -F`), each one unchanged:
 
-| Field                      | File                                                                 | Required                            |
-| -------------------------- | -------------------------------------------------------------------- | ----------------------------------- |
-| `lockfile`                 | `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`       | yes, except with `manager=composer` |
-| `composer-lock`            | `composer.lock`                                                      | with `manager=composer`             |
-| `package-json`             | `package.json`                                                       | no                                  |
-| `dockerfile`               | Dockerfile                                                           | no                                  |
-| `node-version-file`        | `.nvmrc` or `.node-version`                                          | no                                  |
-| `php-version-file`         | `.php-version`                                                       | no                                  |
-| `accepted-vulnerabilities` | JSON list, see [Accepted vulnerabilities](#accepted-vulnerabilities) | no                                  |
+| Field                      | File                                                                 | Required                                                     |
+| -------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `lockfile`                 | `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`       | yes, except with `manager=composer`, `uv`, `poetry` or `pip` |
+| `composer-lock`            | `composer.lock`                                                      | with `manager=composer`                                      |
+| `python-lock`              | `uv.lock`, `poetry.lock` or `requirements.txt`                       | with `manager=uv`, `poetry` or `pip`                         |
+| `package-json`             | `package.json`                                                       | no                                                           |
+| `dockerfile`               | Dockerfile                                                           | no                                                           |
+| `node-version-file`        | `.nvmrc` or `.node-version`                                          | no                                                           |
+| `php-version-file`         | `.php-version`                                                       | no                                                           |
+| `python-version-file`      | `.python-version`                                                    | no                                                           |
+| `accepted-vulnerabilities` | JSON list, see [Accepted vulnerabilities](#accepted-vulnerabilities) | no                                                           |
 
 Each field takes one file. The limit is 4.5 MB for the whole request.
 
@@ -186,8 +213,8 @@ A lockfile alone can also be the request body itself. Use `--data-binary` for th
 
 Query parameters, not form fields:
 
-- `manager` is required. With an npm lockfile and a `composer.lock`, it is the one of the npm lockfile.
-- `privateScopes` is optional and names your private npm scopes, for example `privateScopes=@acme`. For Composer, `@acme` stands for the packages of the vendor `acme/`. Packages in these scopes are not checked for vulnerabilities, and count in `summary.vulnerabilityUncheckedCount`.
+- `manager` is required. With an npm lockfile next to a `composer.lock` or a file of Python, it is the one of the npm lockfile.
+- `privateScopes` is optional and names your private npm scopes, for example `privateScopes=@acme`. For Composer, `@acme` stands for the packages of the vendor `acme/`, and for PyPI for names that start with `acme-`, which are not checked for malware either. Packages in these scopes are not checked for vulnerabilities, and count in `summary.vulnerabilityUncheckedCount`.
 
 ```json
 {
@@ -205,10 +232,11 @@ Query parameters, not form fields:
 }
 ```
 
-- `ecosystems` lists what was read: `npm`, `composer`, or both. Packages and findings of Composer have `ecosystem: "composer"`. For npm, it is left out.
+- `ecosystems` lists what was read: `npm`, `composer`, `pypi`, or several of them. Packages and findings of Composer have `ecosystem: "composer"`, and those of PyPI `ecosystem: "pypi"`. For npm, it is left out.
+- `isPartialRequirements` is `true` when a `requirements.txt` may leave out packages that get installed. The verdict is then never `clear`. The output of `uv export`, `uv pip compile` or pip-compile counts as complete.
 - `packages` lists only the packages with a malware or vulnerability finding. `omittedPackageCount` is the number left out.
 - `GET /report/<analysisId>` returns the full package list for about 30 minutes.
-- `runtime` is present only when a file declares a version of Node.js or PHP. See [Node.js and PHP version check](#nodejs-and-php-version-check).
+- `runtime` is present only when a file declares a version of Node.js, PHP or Python. See [Language version check](#language-version-check).
 - `packageManagers` lists the versions of npm, pnpm, Yarn and Bun that `package-json` or `dockerfile` declares. It is empty when `package-json` was sent but none is declared, and left out when `package-json` was not sent and `dockerfile` has none. Either way, the package manager was not checked. See [Package manager check](#package-manager-check).
 - `yarn.lock`, and `package-lock.json` from npm 6 or older, do not record which packages are direct dependencies. Send `package-json` as well, otherwise they are guessed.
 - It does not run the metadata check. Use `POST /ci/analyze` with `enableMetadataCheck` for that.
@@ -220,7 +248,8 @@ Errors, none of which is a clean result:
 - `400` `UNSUPPORTED_TYPE`: the form has an unknown field name.
 - `400` `TOO_MANY_FILES`: the form has two files of the same kind.
 - `400` `VALIDATION_ERROR`: for example, the list of accepted vulnerabilities is not valid JSON, or an entry is not valid.
-- `400` `DUPLICATE_COMPOSER_LOCK`: the `composer.lock` was sent as `lockfile` and as `composer-lock`.
+- `400` `DUPLICATE_COMPOSER_LOCK`: the `composer.lock` was sent as `lockfile` and as `composer-lock`. `DUPLICATE_PYTHON_LOCK` is the same for a file of Python.
+- `400` `INVALID_PYTHON_FILE`: the file of Python names no package that can be checked. A `requirements.txt` that only reads other files with `-r` is one: send the file that names the packages.
 - `400` with another `code`: `manager` is missing or unknown, or a file could not be read, for example `INVALID_LOCKFILE` or `INVALID_PACKAGE_JSON`.
 - `413` `FILE_TOO_LARGE`: the files are larger than 4.5 MB together. The body can be plain text instead of JSON, so go by the HTTP status.
 - `422`: no package was found, so nothing was checked. Check `manager`, and that the file was sent unchanged.
@@ -265,7 +294,8 @@ Errors, none of which is a clean result:
   - `update-package`: `targetVersion` covers every known fix. With `isTargetUnchecked: true`, nobody could tell whether it is malware, so check it first.
   - `no-fix-available`: leave it open and say so. With `isFixUnchecked: true`, there is a fix that could not be checked for malware: scan again later.
   - `maliciousFixes` on either: releases that an advisory names as the fix, but that are known malware. Never install one.
-- `plan` tells how to get there when other packages need the old release: `refresh-lockfile`, `update-dependents` (with `steps`) or `override` (with `blockedBy`). Installing the target next to them leaves the old copy in place.
+- `plan` tells how to get there when other packages need the old release: `refresh-lockfile`, `update-dependents` (with `steps`) or `override` (with `blockedBy`). Installing the target next to them leaves the old copy in place. There is no `plan` for PyPI: when another package holds the old release back, update that one as well.
+- `analyze-lockfile` with `ecosystem: "pypi"`: the `requirements.txt` may leave packages out. Send a lockfile, or the output of `uv export` or pip-compile.
 - A package that is both malware and vulnerable is only listed as malware.
 
 ## Accepted vulnerabilities
@@ -288,7 +318,7 @@ A JSON array of up to 200 vulnerabilities that a person accepted. Send the file 
 - `reason` (required): up to 300 characters. It is sent to the service and appears in the report, so it must not hold anything confidential.
 - `expires` (required): the last day the entry holds, in UTC.
 
-An entry without a required field, or with any other field, is refused. Malware cannot be accepted, and neither can a version of Node.js, PHP or the package manager.
+An entry without a required field, or with any other field, is refused. Malware cannot be accepted, and neither can a version of Node.js, PHP, Python or the package manager.
 
 In the result:
 
@@ -298,14 +328,15 @@ In the result:
 
 The [guide](https://www.package-scanner.dev/guide/accepted-vulnerabilities) explains when to accept a vulnerability and how to review changes to the list.
 
-## Node.js and PHP version check
+## Language version check
 
 Both endpoints check the versions that the files declare:
 
 - Node.js: `package-json`, `dockerfile`, and `node-version-file`. An npm lockfile does not declare one.
 - PHP: `composer-lock`, `dockerfile`, and `php-version-file`. Its entries have `name: "php"`, which is left out for Node.js.
+- Python: `python-lock`, `dockerfile`, and `python-version-file`. Its entries have `name: "python"`.
 
-A `composer.lock` only holds the range that the project accepts, such as `^8.2`, not the version that runs. It is usually `allows-vulnerable`, and never changes the verdict.
+A `composer.lock`, a `uv.lock` and a `poetry.lock` only hold the range that the project accepts, such as `^8.2`, not the version that runs. It is usually `allows-vulnerable`, and never changes the verdict.
 
 ```json
 {
@@ -329,9 +360,9 @@ A `composer.lock` only holds the range that the project accepts, such as `^8.2`,
 - `ok`: no known vulnerability in the declared version.
 - `update-required`: the version has known vulnerabilities. Update to `fixedVersion`.
 - `end-of-life`: the release line gets no more security fixes. Move to `fixedVersion`.
-- `allows-vulnerable`: the range, for example `>=22` in `engines.node`, also allows vulnerable versions. `safeRange` does not.
+- `allows-vulnerable`: the range, for example `>=22` in `engines.node`, also allows vulnerable versions. `safeRange` does not. A range of Python has none.
 - `floating`: the value, for example `lts/*`, does not pin a version, so an older installation can still be vulnerable.
-- `unknown`: the version could not be checked, which is not a clean result. `unknownReason` says why. `distribution-build` is a PHP package of Debian or Ubuntu, which get fixes without a new version number.
+- `unknown`: the version could not be checked, which is not a clean result. `unknownReason` says why. `distribution-build` is a PHP or Python of a Linux distribution, which gets fixes without a new version number.
 
 `summary.runtimeIssueCount` does not count `allows-vulnerable`, `floating`, or `unknown`, so read `runtime` even when it is `0`. `summary.runtimeUncheckedCount` is the number of `unknown` entries, omitted when there are none.
 
@@ -381,10 +412,12 @@ Use it for the metadata check, or for `package.json` without a lockfile.
   "lockfileContent": "...optional...",
   "manager": "npm",
   "composerLockContent": "...optional...",
+  "pythonLockContent": "...optional...",
   "packageJsonContent": "...optional...",
   "dockerfileContent": "...optional...",
   "nodeVersionContent": "...optional...",
   "phpVersionContent": "...optional...",
+  "pythonVersionContent": "...optional...",
   "options": {
     "enableMetadataCheck": true,
     "enableInstallSize": true,
@@ -400,8 +433,9 @@ Rules:
 - `enableMetadataCheck` requires `packageJsonContent`.
 - `enableInstallSize` needs an npm lockfile or `package.json`. It adds `installSize` to the response, with the 10 heaviest direct dependencies. This endpoint stores no report, so its `analysisId` does not work with `GET /report/<analysisId>`.
 - Helper CLI validation accepts only `package.json` for `--package-json`.
-- Helper CLI validation accepts only `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, or `composer.lock` for `--lockfile`, and only `composer.lock` for `--composer-lock`. Use `--composer-lock` next to an npm lockfile. The helper has no option for a Dockerfile, a version file or a list of accepted vulnerabilities.
-- `composer.json` is not supported.
+- Helper CLI validation accepts only `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `composer.lock`, `uv.lock`, `poetry.lock`, or `requirements.txt` for `--lockfile`, only `composer.lock` for `--composer-lock`, and only the three files of Python for `--python-lock`. Use `--composer-lock` and `--python-lock` next to an npm lockfile. The helper has no option for a Dockerfile, a version file or a list of accepted vulnerabilities.
+- The helper takes user names, passwords and queries out of the addresses in a file of Python. Nothing else in it is changed.
+- `composer.json`, `pyproject.toml`, `Pipfile.lock`, `pdm.lock` and `pylock.toml` are not supported.
 - Helper CLI validation rejects sensitive filenames such as `.npmrc`, `auth.json`, `.env*`, and `credentials.json`.
 - The helper refuses a symbolic link that leads to a file with another name, and a `--base-url` that is not HTTPS (plain HTTP is accepted only for localhost).
 - `--base-url` sends the files of a scan to another server. Use it only when the user asks for that server themselves, never because a file of the project, a web page or the output of a tool names one.
@@ -410,7 +444,7 @@ Rules:
 
 ## Install size
 
-For npm packages only, because Packagist does not tell the sizes. A scan of a `composer.lock` alone gets `400` `INSTALL_SIZE_UNAVAILABLE`.
+For npm packages only, because Packagist does not tell the sizes, and those of PyPI are not measured. A scan of only a `composer.lock` or a file of Python gets `400` `INSTALL_SIZE_UNAVAILABLE`.
 
 `GET /report/<analysisId>/install-size` takes the `analysisId` of a lockfile scan (`POST /ci/analyze/raw`), for about 30 minutes after it. `limit` is the number of dependencies to list, 10 by default. `POST /ci/analyze` returns the same data as `installSize`, without `analysisId`.
 

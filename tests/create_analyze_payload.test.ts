@@ -59,6 +59,52 @@ describe("createAnalyzePayload", () => {
     });
   });
 
+  it.each([
+    ["uv.lock", "uv"],
+    ["poetry.lock", "poetry"],
+    ["requirements.txt", "pip"],
+  ])("sends a %s alone as %s, or with the files of npm", (name, manager) => {
+    const read = (filePath: string) => `${filePath}-content`;
+
+    expect(createAnalyzePayload({ lockfile: name }, read)).toEqual({
+      lockfileContent: `${name}-content`,
+      manager,
+    });
+    expect(createAnalyzePayload({ pythonLock: name }, read)).toEqual({
+      pythonLockContent: `${name}-content`,
+    });
+    expect(createAnalyzePayload({ lockfile: "bun.lock", pythonLock: `api/${name}` }, read)).toEqual(
+      {
+        lockfileContent: "bun.lock-content",
+        manager: "bun",
+        pythonLockContent: `api/${name}-content`,
+      },
+    );
+  });
+
+  it("takes the credentials out of the addresses in a file of Python", () => {
+    const read = () =>
+      [
+        "--index-url https://user:secret@pypi.example/simple?token=secret",
+        'app @ git+https://secret@git.example/app@v1#egg=app ; python_version > "3"',
+        "--extra-index-url https://user:it's?a#secret@pypi.example/simple",
+        "requests==2.32.3",
+      ].join("\n");
+    const expected = [
+      "--index-url https://pypi.example/simple",
+      'app @ git+https://git.example/app@v1#egg=app ; python_version > "3"',
+      "--extra-index-url https://pypi.example/simple",
+      "requests==2.32.3",
+    ].join("\n");
+
+    expect(createAnalyzePayload({ lockfile: "requirements.txt" }, read).lockfileContent).toBe(
+      expected,
+    );
+    expect(createAnalyzePayload({ pythonLock: "requirements.txt" }, read).pythonLockContent).toBe(
+      expected,
+    );
+  });
+
   it("asks for the install size, with a lockfile alone too", () => {
     const read = () => "content";
 
@@ -89,38 +135,49 @@ describe("createAnalyzePayload", () => {
   });
 
   it.each([
-    [{}, "Provide --lockfile, --composer-lock and/or --package-json."],
+    [{}, "Provide --lockfile, --composer-lock, --python-lock and/or --package-json."],
     [
       {
         lockfile: "/tmp/unknown.lock",
       },
-      "--lockfile only accepts package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, or composer.lock.",
+      "--lockfile only accepts package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, composer.lock, uv.lock, poetry.lock, or requirements.txt.",
     ],
     [
       {
         lockfile: "/tmp/custom.lock",
         manager: "bun",
       },
-      "--lockfile only accepts package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, or composer.lock.",
+      "--lockfile only accepts package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, composer.lock, uv.lock, poetry.lock, or requirements.txt.",
     ],
     [
       {
         lockfile: "/tmp/package-lock.json",
         manager: "composer",
       },
-      "--manager composer goes with a composer.lock, and with no other lockfile.",
+      "--manager does not match the lockfile.",
     ],
-    [
-      { lockfile: "/tmp/composer.lock", manager: "npm" },
-      "--manager composer goes with a composer.lock, and with no other lockfile.",
-    ],
+    [{ lockfile: "/tmp/composer.lock", manager: "npm" }, "--manager does not match the lockfile."],
     [
       { lockfile: "/tmp/package-lock.json", manager: "cargo" },
-      "--manager must be one of npm, pnpm, yarn, bun, composer.",
+      "--manager must be one of npm, pnpm, yarn, bun, composer, uv, poetry, pip.",
     ],
     [
       { lockfile: "/tmp/composer.lock", composerLock: "/tmp/composer.lock" },
       "Pass the composer.lock only once.",
+    ],
+    [{ lockfile: "/tmp/uv.lock", manager: "npm" }, "--manager does not match the lockfile."],
+    [{ lockfile: "/tmp/yarn.lock", manager: "pip" }, "--manager does not match the lockfile."],
+    [
+      { lockfile: "/tmp/uv.lock", pythonLock: "/tmp/requirements.txt" },
+      "Pass only one file of Python.",
+    ],
+    [
+      { pythonLock: "/tmp/pyproject.toml" },
+      "--python-lock only accepts files named uv.lock, poetry.lock, or requirements.txt.",
+    ],
+    [
+      { lockfile: "/tmp/uv.lock", installSize: true },
+      "--install-size needs an npm lockfile or package.json. Packagist and PyPI are not measured.",
     ],
     [
       { composerLock: "/tmp/composer.json" },
@@ -132,7 +189,7 @@ describe("createAnalyzePayload", () => {
     ],
     [
       { composerLock: "/tmp/composer.lock", installSize: true },
-      "--install-size needs an npm lockfile or package.json. Packagist does not tell the sizes.",
+      "--install-size needs an npm lockfile or package.json. Packagist and PyPI are not measured.",
     ],
     [
       {

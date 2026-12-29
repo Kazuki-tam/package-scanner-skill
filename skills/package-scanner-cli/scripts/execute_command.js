@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.executeCommand = executeCommand;
 const analyze_payload_1 = require("./analyze_payload");
 const cli_error_1 = require("./cli_error");
+const constants_1 = require("./constants");
 const options_1 = require("./options");
 const argv_1 = require("./argv");
 const print_1 = require("./print");
@@ -25,10 +26,19 @@ async function fetchAndPrintJson(method, url, context, options = {}) {
 function getOptionalString(value) {
     return typeof value === "string" ? value : undefined;
 }
+/** npm and PyPI have different packages with the same names, so a wrong value must not be ignored. */
+function getEcosystem(options) {
+    const ecosystem = getOptionalString(options.ecosystem);
+    if (ecosystem !== undefined && !constants_1.ECOSYSTEMS.includes(ecosystem)) {
+        (0, cli_error_1.fail)(`--ecosystem must be one of ${constants_1.ECOSYSTEMS.join(", ")}.`);
+    }
+    return ecosystem;
+}
 async function fetchNamedPackageJson(pathname, { baseUrl, context, options, timeout }) {
     const url = (0, url_1.buildUrl)(baseUrl, pathname, {
         name: (0, options_1.requireOption)(options, "name"),
         version: getOptionalString(options.version),
+        ecosystem: getEcosystem(options),
     });
     await fetchAndPrintJson("GET", url, context, { timeout });
 }

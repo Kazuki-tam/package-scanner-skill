@@ -1,0 +1,87 @@
+# Sends requests as the skill describes them to the live service, with packages whose result is
+# known. The unit tests make up its answers, so only this notices when they differ.
+name: Live Check
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python with curl and the helper
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Written here, because a file in the repository would look like a dependency. num2words 0.5.15
+      # is malware, and nothing is installed from these files.
+      - name: Write the files of an app
+        run: |
+          mkdir live
+          cd live
+          cat > uv.lock <<'TOML'
+          version = 1
+          requires-python = ">=3.12"
+
+          [[package]]
+          name = "num2words"
+          version = "0.5.15"
+          source = { registry = "https://pypi.org/simple" }
+          TOML
+          echo '3.12.3' > .python-version
+          printf '%s\n' '--index-url https://user:secret@pypi.org/simple' 'num2words==0.5.15' > requirements.txt
+          cat > package-lock.json <<'JSON'
+          {
+            "name": "app",
+            "lockfileVersion": 3,
+            "packages": {
+              "": { "name": "app", "dependencies": { "ms": "2.1.3" } },
+              "node_modules/ms": {
+                "version": "2.1.3",
+                "resolved": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz"
+              }
+            }
+          }
+          JSON
+
+      - name: Send a file of Python with curl, alone and next to npm
+        working-directory: live
+        run: |
+          url=https://www.package-scanner.dev/api/ci/analyze/raw
+          curl -sS --fail-with-body --max-time 120 \
+            -F "python-lock=@uv.lock" -F "python-version-file=@.python-version" \
+            "$url?manager=uv" > alone.json
+          curl -sS --fail-with-body --max-time 120 \
+            -F "lockfile=@package-lock.json" -F "python-lock=@uv.lock" \
+            "$url?manager=npm" > both.json
+          for file in alone.json both.json; do
+            jq -e '.assessment.verdict == "malicious"
+              and any(.assessment.actions[]; .name == "num2words" and .ecosystem == "pypi")
+              and any(.assessment.handling[]; .finding == "malware")' "$file"
+          done
+          jq -e 'any(.runtime[]; .name == "python" and .source == "python-version-file"
+            and .status == "update-required")' alone.json
+          jq -e '.summary.total == 2 and (.ecosystems | contains(["npm", "pypi"]))' both.json
+
+      - name: Send a file of Python with the helper, and look a package up
+        working-directory: live
+        run: |
+          helper=../skills/package-scanner-cli/scripts/package_scanner.js
+          node "$helper" analyze --python-lock requirements.txt > partial.json
+          jq -e '.isPartialRequirements and .assessment.verdict == "malicious"' partial.json
+          node "$helper" analyze --lockfile uv.lock > alone.json
+          jq -e '.assessment.verdict == "malicious"' alone.json
+          node "$helper" search --name num2words --version 0.5.15 --ecosystem pypi > pypi.json
+          node "$helper" vulnerabilities --name requests --version 2.31.0 --ecosystem pypi > vulnerable.json
+          jq -c . pypi.json
+          jq -e '(.hits | length) > 0' pypi.json
+          jq -e '.status == "ok" and (.hits | length) > 0' vulnerable.json
