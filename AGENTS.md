@@ -4,7 +4,7 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## Repository purpose
 
-Public `skills` ecosystem repository that ships the `package-scanner-cli` skill. The skill lets coding agents call the public PackageScanner HTTP API (`https://www.package-scanner.dev/api`) to scan npm manifests/lockfiles, `composer.lock` the files of Python (`uv.lock`, `poetry.lock`, `requirements.txt`) and the WP-CLI lists of WordPress plugins and themes, search for malware history, inspect registry metadata, and check vulnerabilities.
+Public `skills` ecosystem repository that ships the `package-scanner-cli` skill. The skill lets coding agents call the public PackageScanner HTTP API (`https://www.package-scanner.dev/api`) to scan npm manifests/lockfiles, `composer.lock`, the files of Python (`uv.lock`, `poetry.lock`, `requirements.txt`) and the WP-CLI lists of WordPress plugins and themes, search for malware history, inspect registry metadata, and check vulnerabilities.
 
 ## Dev environment
 
