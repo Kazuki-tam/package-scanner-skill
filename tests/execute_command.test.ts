@@ -131,6 +131,19 @@ describe("executeCommand", () => {
     expect(writeStdout).toHaveBeenCalledWith('{\n  "analysisId": "abc123"\n}\n');
   });
 
+  it("looks up the vulnerabilities of a WordPress plugin", async () => {
+    const requestJson = vi.fn(async () => ({}));
+    await executeCommand(
+      "vulnerabilities --name akismet --version 5.3 --ecosystem wordpress-plugins".split(" "),
+      { requestJson, writeStdout: () => {} },
+    );
+    expect(requestJson).toHaveBeenCalledWith(
+      "GET",
+      expect.stringContaining("name=akismet&version=5.3&ecosystem=wordpress-plugins"),
+      expect.anything(),
+    );
+  });
+
   it("surfaces unknown commands and missing required options", async () => {
     await expect(executeCommand(["unknown-command"])).rejects.toThrow(
       "Unknown command: unknown-command",
@@ -143,6 +156,9 @@ describe("executeCommand", () => {
     await expect(
       executeCommand(["search", "--name", "requests", "--ecosystem", "python"]),
     ).rejects.toThrow("--ecosystem must be one of npm, composer, pypi.");
+    await expect(
+      executeCommand(["search", "--name", "akismet", "--ecosystem", "wordpress-plugins"]),
+    ).rejects.toThrow("For WordPress, only the command vulnerabilities is available.");
     await expect(executeCommand(["install-size"])).rejects.toThrow(
       "Missing required option: --analysis-id",
     );

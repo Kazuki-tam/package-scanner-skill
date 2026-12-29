@@ -22,7 +22,10 @@ export function readText(filePath: string): string {
       );
     }
 
-    return fs.readFileSync(descriptor, "utf8");
+    const content = fs.readFileSync(descriptor);
+    // PowerShell on Windows can write the output of a command in UTF-16. Its mark tells.
+    const isUtf16 = content[0] === 0xff && content[1] === 0xfe;
+    return isUtf16 ? content.toString("utf16le", 2) : content.toString("utf8");
   } finally {
     fs.closeSync(descriptor);
   }

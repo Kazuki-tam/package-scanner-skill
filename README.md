@@ -3,7 +3,8 @@
 Public `skills` ecosystem repository for `package-scanner-cli`.
 
 This skill helps coding agents use the public PackageScanner service to scan npm,
-Composer (PHP) and Python lockfiles and npm manifests, search packages for malware
+Composer (PHP) and Python lockfiles, npm manifests and the plugins and themes of
+WordPress sites, search packages for malware
 history, inspect registry metadata signals, check published vulnerabilities, and
 find the npm dependencies that make an install heavy.
 
@@ -57,7 +58,7 @@ skills/
 
 - The published skill is portable: it sends lockfiles directly with `curl`,
   together with `package.json`, a Dockerfile or a version file when the declared
-  versions of Node.js, PHP, Python and the package manager should be checked, and with a
+  versions of Node.js, PHP, Python, WordPress and the package manager should be checked, and with a
   list of [accepted vulnerabilities](skills/package-scanner-cli/reference.md#accepted-vulnerabilities)
   when the project has one. It can use
   raw HTTP calls for the rest when the helper script is not available at a
@@ -77,13 +78,14 @@ Summary: the helper uses only Node.js stdlib; full scans upload selected files
 you pass to the public API. The helper only accepts `package.json` for
 `--package-json` and `package-lock.json` / `pnpm-lock.yaml` / `yarn.lock` /
 `bun.lock` / `composer.lock` / `uv.lock` / `poetry.lock` / `requirements.txt` for
-`--lockfile`, `composer.lock` for `--composer-lock` and the three files of Python for
-`--python-lock`, and it rejects `.npmrc`, `auth.json`, `.env*`, and similar
+`--lockfile`, `composer.lock` for `--composer-lock`, the three files of Python for
+`--python-lock`, `wp-plugins.json` for `--wordpress-plugins` and `wp-themes.json` for
+`--wordpress-themes`, and it rejects `.npmrc`, `auth.json`, `.env*`, and similar
 sensitive filenames. It refuses a symbolic link that leads to a file with another
 name, and a `--base-url` that is not HTTPS (plain HTTP is accepted only for
 localhost). It reads only regular files of at most 12 MB, and
 takes credentials out of the addresses in a file of Python. Scans with `curl` can also send a Dockerfile, `.nvmrc` or
-`.node-version`, `.php-version`, `.python-version`, and a list of accepted vulnerabilities, without a
+`.node-version`, `.php-version`, `.python-version`, `wp-includes/version.php`, and a list of accepted vulnerabilities, without a
 filename check and unchanged. For details and
 how to report vulnerabilities, see [SECURITY.md](SECURITY.md).
 

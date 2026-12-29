@@ -27,18 +27,21 @@ function getOptionalString(value) {
     return typeof value === "string" ? value : undefined;
 }
 /** npm and PyPI have different packages with the same names, so a wrong value must not be ignored. */
-function getEcosystem(options) {
+function getEcosystem(options, known) {
     const ecosystem = getOptionalString(options.ecosystem);
-    if (ecosystem !== undefined && !constants_1.ECOSYSTEMS.includes(ecosystem)) {
-        (0, cli_error_1.fail)(`--ecosystem must be one of ${constants_1.ECOSYSTEMS.join(", ")}.`);
+    if (ecosystem !== undefined && !known.includes(ecosystem)) {
+        const hint = constants_1.WORDPRESS_ECOSYSTEMS.includes(ecosystem)
+            ? " For WordPress, only the command vulnerabilities is available."
+            : "";
+        (0, cli_error_1.fail)(`--ecosystem must be one of ${known.join(", ")}.${hint}`);
     }
     return ecosystem;
 }
-async function fetchNamedPackageJson(pathname, { baseUrl, context, options, timeout }) {
+async function fetchNamedPackageJson(pathname, { baseUrl, context, options, timeout }, ecosystems) {
     const url = (0, url_1.buildUrl)(baseUrl, pathname, {
         name: (0, options_1.requireOption)(options, "name"),
         version: getOptionalString(options.version),
-        ecosystem: getEcosystem(options),
+        ecosystem: getEcosystem(options, ecosystems),
     });
     await fetchAndPrintJson("GET", url, context, { timeout });
 }
@@ -48,9 +51,9 @@ function createGetHandler(pathname) {
         await fetchAndPrintJson("GET", url, context, { timeout });
     };
 }
-function createNamedPackageHandler(pathname) {
+function createNamedPackageHandler(pathname, ecosystems = constants_1.ECOSYSTEMS) {
     return async (runtime) => {
-        await fetchNamedPackageJson(pathname, runtime);
+        await fetchNamedPackageJson(pathname, runtime, ecosystems);
     };
 }
 function createReportHandler() {
@@ -80,7 +83,10 @@ const COMMAND_HANDLERS = {
     health: createGetHandler("/health"),
     search: createNamedPackageHandler("/malware-db/search"),
     metadata: createNamedPackageHandler("/package/metadata"),
-    vulnerabilities: createNamedPackageHandler("/package/vulnerabilities"),
+    vulnerabilities: createNamedPackageHandler("/package/vulnerabilities", [
+        ...constants_1.ECOSYSTEMS,
+        ...constants_1.WORDPRESS_ECOSYSTEMS,
+    ]),
     report: createReportHandler(),
     "install-size": createInstallSizeHandler(),
     analyze: createAnalyzeHandler(),

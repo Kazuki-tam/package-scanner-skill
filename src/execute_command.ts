@@ -1,6 +1,6 @@
 import { createAnalyzePayload } from "./analyze_payload";
 import { fail } from "./cli_error";
-import { ECOSYSTEMS } from "./constants";
+import { ECOSYSTEMS, WORDPRESS_ECOSYSTEMS } from "./constants";
 import { getBaseUrl, getTimeout, requireOption } from "./options";
 import { parseArgv } from "./argv";
 import { printJson, printUsage } from "./print";
@@ -49,11 +49,14 @@ function getOptionalString(value: string | boolean | undefined): string | undefi
 }
 
 /** npm and PyPI have different packages with the same names, so a wrong value must not be ignored. */
-function getEcosystem(options: CommandOptions): string | undefined {
+function getEcosystem(options: CommandOptions, known: string[]): string | undefined {
   const ecosystem = getOptionalString(options.ecosystem);
 
-  if (ecosystem !== undefined && !ECOSYSTEMS.includes(ecosystem)) {
-    fail(`--ecosystem must be one of ${ECOSYSTEMS.join(", ")}.`);
+  if (ecosystem !== undefined && !known.includes(ecosystem)) {
+    const hint = WORDPRESS_ECOSYSTEMS.includes(ecosystem)
+      ? " For WordPress, only the command vulnerabilities is available."
+      : "";
+    fail(`--ecosystem must be one of ${known.join(", ")}.${hint}`);
   }
   return ecosystem;
 }
@@ -61,11 +64,12 @@ function getEcosystem(options: CommandOptions): string | undefined {
 async function fetchNamedPackageJson(
   pathname: string,
   { baseUrl, context, options, timeout }: CommandRuntime,
+  ecosystems: string[],
 ): Promise<void> {
   const url = buildUrl(baseUrl, pathname, {
     name: requireOption(options, "name"),
     version: getOptionalString(options.version),
-    ecosystem: getEcosystem(options),
+    ecosystem: getEcosystem(options, ecosystems),
   });
   await fetchAndPrintJson("GET", url, context, { timeout });
 }
@@ -77,9 +81,9 @@ function createGetHandler(pathname: string): CommandHandler {
   };
 }
 
-function createNamedPackageHandler(pathname: string): CommandHandler {
+function createNamedPackageHandler(pathname: string, ecosystems = ECOSYSTEMS): CommandHandler {
   return async (runtime) => {
-    await fetchNamedPackageJson(pathname, runtime);
+    await fetchNamedPackageJson(pathname, runtime, ecosystems);
   };
 }
 
@@ -113,7 +117,10 @@ const COMMAND_HANDLERS: Record<string, CommandHandler> = {
   health: createGetHandler("/health"),
   search: createNamedPackageHandler("/malware-db/search"),
   metadata: createNamedPackageHandler("/package/metadata"),
-  vulnerabilities: createNamedPackageHandler("/package/vulnerabilities"),
+  vulnerabilities: createNamedPackageHandler("/package/vulnerabilities", [
+    ...ECOSYSTEMS,
+    ...WORDPRESS_ECOSYSTEMS,
+  ]),
   report: createReportHandler(),
   "install-size": createInstallSizeHandler(),
   analyze: createAnalyzeHandler(),

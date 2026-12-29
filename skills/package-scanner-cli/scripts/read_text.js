@@ -23,7 +23,10 @@ function readText(filePath) {
         if (stats.size > exports.MAX_FILE_BYTES) {
             throw new Error(`File is larger than the limit of ${exports.MAX_FILE_BYTES / 1024 / 1024} MB: ${filePath}`);
         }
-        return node_fs_1.default.readFileSync(descriptor, "utf8");
+        const content = node_fs_1.default.readFileSync(descriptor);
+        // PowerShell on Windows can write the output of a command in UTF-16. Its mark tells.
+        const isUtf16 = content[0] === 0xff && content[1] === 0xfe;
+        return isUtf16 ? content.toString("utf16le", 2) : content.toString("utf8");
     }
     finally {
         node_fs_1.default.closeSync(descriptor);
