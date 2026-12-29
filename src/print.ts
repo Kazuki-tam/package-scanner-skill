@@ -14,10 +14,10 @@ Commands:
   health
   search --name <package> [--version <version>] [--ecosystem <npm|composer|pypi>]
   metadata --name <package> [--version <version>] [--ecosystem <npm|composer|pypi>]
-  vulnerabilities --name <package> [--version <version>] [--ecosystem <npm|composer|pypi>]
+  vulnerabilities --name <package> [--version <version>] [--ecosystem <npm|composer|pypi|wordpress-plugins|wordpress-themes>]
   report --analysis-id <id>
   install-size --analysis-id <id> [--limit <1-100>]
-  analyze [--lockfile <path>] [--composer-lock <path>] [--python-lock <path>] [--package-json <path>] [--manager <npm|pnpm|yarn|bun|composer|uv|poetry|pip>] [--metadata-check] [--install-size]
+  analyze [--lockfile <path>] [--composer-lock <path>] [--python-lock <path>] [--wordpress-plugins <path>] [--wordpress-themes <path>] [--package-json <path>] [--manager <npm|pnpm|yarn|bun|composer|uv|poetry|pip>] [--metadata-check] [--install-size]
 
 Common options:
   --base-url <url>   PackageScanner API base URL (HTTPS, or HTTP on localhost)

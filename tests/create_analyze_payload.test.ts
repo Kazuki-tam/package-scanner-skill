@@ -82,6 +82,21 @@ describe("createAnalyzePayload", () => {
     );
   });
 
+  it("sends the lists of WordPress alone, or with a lockfile", () => {
+    const read = (filePath: string) => `${filePath}-content`;
+    const lists = { wordpressPlugins: "x/wp-plugins.json", wordpressThemes: "wp-themes.json" };
+    const contents = {
+      wordpressPluginsContent: "x/wp-plugins.json-content",
+      wordpressThemesContent: "wp-themes.json-content",
+    };
+
+    expect(createAnalyzePayload(lists, read)).toEqual(contents);
+    expect(createAnalyzePayload({ composerLock: "composer.lock", ...lists }, read)).toEqual({
+      composerLockContent: "composer.lock-content",
+      ...contents,
+    });
+  });
+
   it("takes the credentials out of the addresses in a file of Python", () => {
     const read = () =>
       [
@@ -135,7 +150,10 @@ describe("createAnalyzePayload", () => {
   });
 
   it.each([
-    [{}, "Provide --lockfile, --composer-lock, --python-lock and/or --package-json."],
+    [
+      {},
+      "Provide --lockfile, --composer-lock, --python-lock, --wordpress-plugins, --wordpress-themes and/or --package-json.",
+    ],
     [
       {
         lockfile: "/tmp/unknown.lock",
@@ -172,12 +190,21 @@ describe("createAnalyzePayload", () => {
       "Pass only one file of Python.",
     ],
     [
+      { wordpressPlugins: "/tmp/wp-themes.json" },
+      "--wordpress-plugins only accepts files named wp-plugins.json.",
+    ],
+    [
+      { wordpressThemes: "/tmp/themes.json" },
+      "--wordpress-themes only accepts files named wp-themes.json.",
+    ],
+    [{ wordpressThemes: "/tmp/wp-config.php" }, "Refusing to send sensitive file"],
+    [
       { pythonLock: "/tmp/pyproject.toml" },
       "--python-lock only accepts files named uv.lock, poetry.lock, or requirements.txt.",
     ],
     [
       { lockfile: "/tmp/uv.lock", installSize: true },
-      "--install-size needs an npm lockfile or package.json. Packagist and PyPI are not measured.",
+      "--install-size needs an npm lockfile or package.json. Packagist, PyPI and WordPress are not measured.",
     ],
     [
       { composerLock: "/tmp/composer.json" },
@@ -189,7 +216,7 @@ describe("createAnalyzePayload", () => {
     ],
     [
       { composerLock: "/tmp/composer.lock", installSize: true },
-      "--install-size needs an npm lockfile or package.json. Packagist and PyPI are not measured.",
+      "--install-size needs an npm lockfile or package.json. Packagist, PyPI and WordPress are not measured.",
     ],
     [
       {

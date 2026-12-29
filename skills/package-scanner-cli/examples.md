@@ -17,6 +17,8 @@ For endpoint details and portable `curl` / Node snippets, see [reference.md](ref
 - "Does our PHP version still get security fixes?"
 - "Does this project use a Python version without security fixes?"
 - "Does the pnpm version in this project have known vulnerabilities?"
+- "Do the plugins of our WordPress site have known vulnerabilities?"
+- "Is our WordPress version still safe?"
 - "Scan again, but leave out the vulnerabilities we accepted"
 - "Which dependencies make `node_modules` so heavy?"
 
@@ -102,6 +104,23 @@ Expected behavior:
 3. Run `analyze --metadata-check` with the lockfile and `package.json`. `/ci/analyze/raw` does not run the metadata check.
 4. Report malware count, vulnerability count, metadata alerts, the Node.js version if the result has `runtime`, and the package manager if `packageManagers` has entries.
 5. If `summary.vulnerabilityUncheckedCount`, `summary.runtimeUncheckedCount` or `summary.packageManagerUncheckedCount` is above `0`, report the scan as incomplete rather than clean, with the same exception.
+
+### WordPress site
+
+User request:
+
+```text
+Check the plugins of this WordPress site.
+```
+
+Expected behavior:
+
+1. If the site has a `composer.lock` with its plugins, scan that. Otherwise make the lists with `wp plugin list --format=json` and `wp theme list --format=json`, and save them outside of the folder of the site.
+2. Confirm it is acceptable to upload the lists and `wp-includes/version.php` to the public PackageScanner service. Never send `wp-config.php`.
+3. Send them with `curl -F` in one request to `/ci/analyze/raw?manager=wordpress-plugins`.
+4. Report the vulnerable plugins and themes with the `targetVersion` of each, and the version of WordPress itself from the `runtime` entry with `name: "wordpress"`.
+5. Say that plugins and themes were not checked for malware, and name those that are not on WordPress.org, because nothing may be known of them.
+6. Propose the updates, with a backup first. Do not change a live site unless the user asks for it.
 
 ### Single package reputation check
 

@@ -78,6 +78,21 @@ curl -sS --fail-with-body --max-time 120 -F "python-lock=@uv.lock" \
 
 `manager` is `uv` for `uv.lock`, `poetry` for `poetry.lock`, and `pip` for `requirements.txt`. Before you send a `requirements.txt`, check that its addresses hold no user name, password or token.
 
+### Analyze the plugins and themes of a WordPress site
+
+```bash
+wp plugin list --format=json > ~/wp-plugins.json
+wp theme list --format=json > ~/wp-themes.json
+
+curl -sS --fail-with-body --max-time 120 \
+  -F "wordpress-plugins=@$HOME/wp-plugins.json" \
+  -F "wordpress-themes=@$HOME/wp-themes.json" \
+  -F "wordpress-version-file=@wp-includes/version.php" \
+  "https://www.package-scanner.dev/api/ci/analyze/raw?manager=wordpress-plugins"
+```
+
+Run it in the folder of the site, and keep the lists out of that folder. For the themes alone, set `manager` to `wordpress-themes`.
+
 ### Analyze a file of Python without the credentials in its addresses
 
 ```bash
@@ -120,9 +135,10 @@ curl -fsS "https://www.package-scanner.dev/api/package/metadata?name=react&versi
 ```bash
 curl -fsS "https://www.package-scanner.dev/api/package/vulnerabilities?name=lodash&version=4.17.20"
 curl -fsS "https://www.package-scanner.dev/api/package/vulnerabilities?name=guzzlehttp/guzzle&version=7.4.0"
+curl -fsS "https://www.package-scanner.dev/api/package/vulnerabilities?name=contact-form-7&version=5.3.1&ecosystem=wordpress-plugins"
 ```
 
-`name` is a package of Composer when it has the form `vendor/name` without an `@`, and one of npm otherwise. `ecosystem` (`npm`, `composer` or `pypi`) names it. A package of PyPI is only found with `ecosystem=pypi`, because npm has other packages with the same names. This holds for all three single package checks.
+`name` is a package of Composer when it has the form `vendor/name` without an `@`, and one of npm otherwise. `ecosystem` (`npm`, `composer` or `pypi`) names it. A package of PyPI is only found with `ecosystem=pypi`, because npm has other packages with the same names. This holds for all three single package checks. This one also takes `wordpress-plugins` and `wordpress-themes`, with a `version`.
 
 ### Re-open an existing report
 
@@ -185,27 +201,30 @@ JS
 - `GET /health`
 - `GET /malware-db/search?name=<pkg>&version=<ver>&ecosystem=<npm|composer|pypi>`
 - `GET /package/metadata?name=<pkg>&version=<ver>&ecosystem=<npm|composer|pypi>`
-- `GET /package/vulnerabilities?name=<pkg>&version=<ver>&ecosystem=<npm|composer|pypi>`
+- `GET /package/vulnerabilities?name=<pkg>&version=<ver>&ecosystem=<npm|composer|pypi|wordpress-plugins|wordpress-themes>`
 - `GET /report/<analysisId>`
 - `GET /report/<analysisId>/install-size?limit=<1-100>`
-- `POST /ci/analyze/raw?manager=<npm|pnpm|yarn|bun|composer|uv|poetry|pip>`
+- `POST /ci/analyze/raw?manager=<npm|pnpm|yarn|bun|composer|uv|poetry|pip|wordpress-plugins|wordpress-themes>`
 - `POST /ci/analyze`
 
 ## `POST /ci/analyze/raw`
 
 Send the files as a multipart form (`curl -F`), each one unchanged:
 
-| Field                      | File                                                                 | Required                                                     |
-| -------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `lockfile`                 | `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`       | yes, except with `manager=composer`, `uv`, `poetry` or `pip` |
-| `composer-lock`            | `composer.lock`                                                      | with `manager=composer`                                      |
-| `python-lock`              | `uv.lock`, `poetry.lock` or `requirements.txt`                       | with `manager=uv`, `poetry` or `pip`                         |
-| `package-json`             | `package.json`                                                       | no                                                           |
-| `dockerfile`               | Dockerfile                                                           | no                                                           |
-| `node-version-file`        | `.nvmrc` or `.node-version`                                          | no                                                           |
-| `php-version-file`         | `.php-version`                                                       | no                                                           |
-| `python-version-file`      | `.python-version`                                                    | no                                                           |
-| `accepted-vulnerabilities` | JSON list, see [Accepted vulnerabilities](#accepted-vulnerabilities) | no                                                           |
+| Field                      | File                                                                 | Required                                                      |
+| -------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `lockfile`                 | `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`       | yes, except with a `manager` of Composer, Python or WordPress |
+| `composer-lock`            | `composer.lock`                                                      | with `manager=composer`                                       |
+| `python-lock`              | `uv.lock`, `poetry.lock` or `requirements.txt`                       | with `manager=uv`, `poetry` or `pip`                          |
+| `wordpress-plugins`        | output of `wp plugin list --format=json`                             | with `manager=wordpress-plugins`                              |
+| `wordpress-themes`         | output of `wp theme list --format=json`                              | with `manager=wordpress-themes`                               |
+| `package-json`             | `package.json`                                                       | no                                                            |
+| `dockerfile`               | Dockerfile                                                           | no                                                            |
+| `node-version-file`        | `.nvmrc` or `.node-version`                                          | no                                                            |
+| `php-version-file`         | `.php-version`                                                       | no                                                            |
+| `python-version-file`      | `.python-version`                                                    | no                                                            |
+| `wordpress-version-file`   | `wp-includes/version.php`                                            | no                                                            |
+| `accepted-vulnerabilities` | JSON list, see [Accepted vulnerabilities](#accepted-vulnerabilities) | no                                                            |
 
 Each field takes one file. The limit is 4.5 MB for the whole request.
 
@@ -213,7 +232,7 @@ A lockfile alone can also be the request body itself. Use `--data-binary` for th
 
 Query parameters, not form fields:
 
-- `manager` is required. With an npm lockfile next to a `composer.lock` or a file of Python, it is the one of the npm lockfile.
+- `manager` is required. With an npm lockfile next to a `composer.lock`, a file of Python or a list of WordPress, it is the one of the npm lockfile.
 - `privateScopes` is optional and names your private npm scopes, for example `privateScopes=@acme`. For Composer, `@acme` stands for the packages of the vendor `acme/`, and for PyPI for names that start with `acme-`, which are not checked for malware either. Packages in these scopes are not checked for vulnerabilities, and count in `summary.vulnerabilityUncheckedCount`.
 
 ```json
@@ -232,11 +251,12 @@ Query parameters, not form fields:
 }
 ```
 
-- `ecosystems` lists what was read: `npm`, `composer`, `pypi`, or several of them. Packages and findings of Composer have `ecosystem: "composer"`, and those of PyPI `ecosystem: "pypi"`. For npm, it is left out.
+- `ecosystems` lists what was read: `npm`, `composer`, `pypi`, `wordpress-plugins`, `wordpress-themes`, or several of them. Packages and findings have one of these as `ecosystem`. For npm, it is left out.
+- `source` of a vulnerability is there when it comes from Wordfence, as for the plugins and themes of WordPress. It has the `url` of the record, and the `notices` that its license asks to show with the description.
 - `isPartialRequirements` is `true` when a `requirements.txt` may leave out packages that get installed. The verdict is then never `clear`. The output of `uv export`, `uv pip compile` or pip-compile counts as complete.
 - `packages` lists only the packages with a malware or vulnerability finding. `omittedPackageCount` is the number left out.
 - `GET /report/<analysisId>` returns the full package list for about 30 minutes.
-- `runtime` is present only when a file declares a version of Node.js, PHP or Python. See [Language version check](#language-version-check).
+- `runtime` is present only when a file declares a version of Node.js, PHP, Python or WordPress. See [Language version check](#language-version-check).
 - `packageManagers` lists the versions of npm, pnpm, Yarn and Bun that `package-json` or `dockerfile` declares. It is empty when `package-json` was sent but none is declared, and left out when `package-json` was not sent and `dockerfile` has none. Either way, the package manager was not checked. See [Package manager check](#package-manager-check).
 - `yarn.lock`, and `package-lock.json` from npm 6 or older, do not record which packages are direct dependencies. Send `package-json` as well, otherwise they are guessed.
 - It does not run the metadata check. Use `POST /ci/analyze` with `enableMetadataCheck` for that.
@@ -248,7 +268,8 @@ Errors, none of which is a clean result:
 - `400` `UNSUPPORTED_TYPE`: the form has an unknown field name.
 - `400` `TOO_MANY_FILES`: the form has two files of the same kind.
 - `400` `VALIDATION_ERROR`: for example, the list of accepted vulnerabilities is not valid JSON, or an entry is not valid.
-- `400` `DUPLICATE_COMPOSER_LOCK`: the `composer.lock` was sent as `lockfile` and as `composer-lock`. `DUPLICATE_PYTHON_LOCK` is the same for a file of Python.
+- `400` `DUPLICATE_COMPOSER_LOCK`: the `composer.lock` was sent as `lockfile` and as `composer-lock`. `DUPLICATE_PYTHON_LOCK` is the same for a file of Python, and `DUPLICATE_WORDPRESS_LIST` for a list of WordPress.
+- `400` `INVALID_WORDPRESS_LIST`: the file is not the output of WP-CLI with `--format=json`. The message names the command.
 - `400` `INVALID_PYTHON_FILE`: the file of Python names no package that can be checked. A `requirements.txt` that only reads other files with `-r` is one: send the file that names the packages.
 - `400` with another `code`: `manager` is missing or unknown, or a file could not be read, for example `INVALID_LOCKFILE` or `INVALID_PACKAGE_JSON`.
 - `413` `FILE_TOO_LARGE`: the files are larger than 4.5 MB together. The body can be plain text instead of JSON, so go by the HTTP status.
@@ -294,7 +315,8 @@ Errors, none of which is a clean result:
   - `update-package`: `targetVersion` covers every known fix. With `isTargetUnchecked: true`, nobody could tell whether it is malware, so check it first.
   - `no-fix-available`: leave it open and say so. With `isFixUnchecked: true`, there is a fix that could not be checked for malware: scan again later.
   - `maliciousFixes` on either: releases that an advisory names as the fix, but that are known malware. Never install one.
-- `plan` tells how to get there when other packages need the old release: `refresh-lockfile`, `update-dependents` (with `steps`) or `override` (with `blockedBy`). Installing the target next to them leaves the old copy in place. There is no `plan` for PyPI: when another package holds the old release back, update that one as well.
+- `plan` tells how to get there when other packages need the old release: `refresh-lockfile`, `update-dependents` (with `steps`) or `override` (with `blockedBy`). Installing the target next to them leaves the old copy in place. There is no `plan` for WordPress, whose plugins and themes are updated one by one, and none for PyPI: when another package holds the old release back, update that one as well.
+- `update-wordpress`: WordPress itself lacks security fixes. `targetVersion` has them.
 - `analyze-lockfile` with `ecosystem: "pypi"`: the `requirements.txt` may leave packages out. Send a lockfile, or the output of `uv export` or pip-compile.
 - A package that is both malware and vulnerable is only listed as malware.
 
@@ -318,7 +340,7 @@ A JSON array of up to 200 vulnerabilities that a person accepted. Send the file 
 - `reason` (required): up to 300 characters. It is sent to the service and appears in the report, so it must not hold anything confidential.
 - `expires` (required): the last day the entry holds, in UTC.
 
-An entry without a required field, or with any other field, is refused. Malware cannot be accepted, and neither can a version of Node.js, PHP, Python or the package manager.
+An entry without a required field, or with any other field, is refused. Malware cannot be accepted, and neither can a version of Node.js, PHP, Python, WordPress or the package manager.
 
 In the result:
 
@@ -335,8 +357,9 @@ Both endpoints check the versions that the files declare:
 - Node.js: `package-json`, `dockerfile`, and `node-version-file`. An npm lockfile does not declare one.
 - PHP: `composer-lock`, `dockerfile`, and `php-version-file`. Its entries have `name: "php"`, which is left out for Node.js.
 - Python: `python-lock`, `dockerfile`, and `python-version-file`. Its entries have `name: "python"`.
+- WordPress itself: `composer-lock`, `dockerfile`, and `wordpress-version-file`. Its entries have `name: "wordpress"`. The lists of plugins and themes do not tell its version.
 
-A `composer.lock`, a `uv.lock` and a `poetry.lock` only hold the range that the project accepts, such as `^8.2`, not the version that runs. It is usually `allows-vulnerable`, and never changes the verdict.
+A `composer.lock`, a `uv.lock` and a `poetry.lock` only hold the range of PHP or Python that the project accepts, such as `^8.2`, not the version that runs. It is usually `allows-vulnerable`, and never changes the verdict. The version of WordPress in a `composer.lock` is the installed one, and counts.
 
 ```json
 {
@@ -413,11 +436,14 @@ Use it for the metadata check, or for `package.json` without a lockfile.
   "manager": "npm",
   "composerLockContent": "...optional...",
   "pythonLockContent": "...optional...",
+  "wordpressPluginsContent": "...optional...",
+  "wordpressThemesContent": "...optional...",
   "packageJsonContent": "...optional...",
   "dockerfileContent": "...optional...",
   "nodeVersionContent": "...optional...",
   "phpVersionContent": "...optional...",
   "pythonVersionContent": "...optional...",
+  "wordpressVersionContent": "...optional...",
   "options": {
     "enableMetadataCheck": true,
     "enableInstallSize": true,
@@ -433,7 +459,7 @@ Rules:
 - `enableMetadataCheck` requires `packageJsonContent`.
 - `enableInstallSize` needs an npm lockfile or `package.json`. It adds `installSize` to the response, with the 10 heaviest direct dependencies. This endpoint stores no report, so its `analysisId` does not work with `GET /report/<analysisId>`.
 - Helper CLI validation accepts only `package.json` for `--package-json`.
-- Helper CLI validation accepts only `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `composer.lock`, `uv.lock`, `poetry.lock`, or `requirements.txt` for `--lockfile`, only `composer.lock` for `--composer-lock`, and only the three files of Python for `--python-lock`. Use `--composer-lock` and `--python-lock` next to an npm lockfile. The helper has no option for a Dockerfile, a version file or a list of accepted vulnerabilities.
+- Helper CLI validation accepts only `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `composer.lock`, `uv.lock`, `poetry.lock`, or `requirements.txt` for `--lockfile`, only `composer.lock` for `--composer-lock`, only the three files of Python for `--python-lock`, only `wp-plugins.json` for `--wordpress-plugins`, and only `wp-themes.json` for `--wordpress-themes`. Use `--composer-lock` and `--python-lock` next to an npm lockfile. The helper has no option for a Dockerfile, a version file or a list of accepted vulnerabilities.
 - The helper takes user names, passwords and queries out of the addresses in a file of Python. Nothing else in it is changed.
 - `composer.json`, `pyproject.toml`, `Pipfile.lock`, `pdm.lock` and `pylock.toml` are not supported.
 - Helper CLI validation rejects sensitive filenames such as `.npmrc`, `auth.json`, `.env*`, and `credentials.json`.
@@ -444,7 +470,7 @@ Rules:
 
 ## Install size
 
-For npm packages only, because Packagist does not tell the sizes, and those of PyPI are not measured. A scan of only a `composer.lock` or a file of Python gets `400` `INSTALL_SIZE_UNAVAILABLE`.
+For npm packages only, because Packagist does not tell the sizes, and those of PyPI and WordPress are not measured. A scan without a file of npm gets `400` `INSTALL_SIZE_UNAVAILABLE`.
 
 `GET /report/<analysisId>/install-size` takes the `analysisId` of a lockfile scan (`POST /ci/analyze/raw`), for about 30 minutes after it. `limit` is the number of dependencies to list, 10 by default. `POST /ci/analyze` returns the same data as `installSize`, without `analysisId`.
 
@@ -498,7 +524,7 @@ For npm packages only, because Packagist does not tell the sizes, and those of P
 
 ## Incomplete vulnerability checks
 
-Vulnerability data comes from OSV. When OSV does not respond, the API still returns `200` with the results it has, so read these fields before treating zero hits as clean.
+Vulnerability data comes from OSV, and for the plugins and themes of WordPress from Wordfence. When a source does not respond, the API still returns `200` with the results it has, so read these fields before treating zero hits as clean.
 
 `POST /ci/analyze` and `GET /report/<analysisId>`:
 
@@ -521,7 +547,7 @@ Vulnerability data comes from OSV. When OSV does not respond, the API still retu
 }
 ```
 
-- `summary.vulnerabilityUncheckedCount`: number of packages OSV gave no answer for, and of packages in `privateScopes`. Omitted when every package was checked.
+- `summary.vulnerabilityUncheckedCount`: number of packages that got no answer, and of packages in `privateScopes`. Omitted when every package was checked.
 - `packages[].vulnerabilityUnchecked`: `true` on each affected package, otherwise omitted.
 - `POST /ci/analyze/raw` returns the same count, but not the affected packages. Get them from `GET /report/<analysisId>`.
 - A stored report keeps the result of its original scan. Scan the lockfile again to repeat the check.
@@ -529,8 +555,10 @@ Vulnerability data comes from OSV. When OSV does not respond, the API still retu
 `GET /package/vulnerabilities` returns a `status`:
 
 - `ok`: the check completed, so zero `hits` means none were found.
-- `lookup-failed`: OSV did not respond. Try again later.
+- `lookup-failed`: the source did not respond. Try again later.
 - `version-unresolved`: the version could not be resolved, so nothing was checked. Pass an exact `version`.
+
+For a WordPress plugin or theme, `isNameUnconfirmed: true` next to `ok` means that no vulnerability was ever recorded under that name. It can be misspelled, so confirm it first.
 
 ## Fallback curl example
 

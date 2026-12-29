@@ -15,6 +15,8 @@ const ALLOWED_ANALYZE_BASENAMES = {
     "--package-json": new Set([constants_1.SUPPORTED_PACKAGE_JSON_BASENAME]),
     "--composer-lock": new Set([constants_1.COMPOSER_LOCKFILE_BASENAME]),
     "--python-lock": new Set(constants_1.PYTHON_LOCKFILE_BASENAMES),
+    "--wordpress-plugins": new Set([constants_1.WORDPRESS_PLUGINS_BASENAME]),
+    "--wordpress-themes": new Set([constants_1.WORDPRESS_THEMES_BASENAME]),
 };
 function inferManager(lockfilePath) {
     const fileName = node_path_1.default.basename(lockfilePath);
@@ -42,6 +44,12 @@ function getInvalidAnalyzeBasenameMessage(optionName) {
     }
     if (optionName === "--python-lock") {
         return "--python-lock only accepts files named uv.lock, poetry.lock, or requirements.txt.";
+    }
+    if (optionName === "--wordpress-plugins") {
+        return `--wordpress-plugins only accepts files named ${constants_1.WORDPRESS_PLUGINS_BASENAME}.`;
+    }
+    if (optionName === "--wordpress-themes") {
+        return `--wordpress-themes only accepts files named ${constants_1.WORDPRESS_THEMES_BASENAME}.`;
     }
     return "--lockfile only accepts package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, composer.lock, uv.lock, poetry.lock, or requirements.txt.";
 }
@@ -89,10 +97,20 @@ function createAnalyzePayload(options, readTextFn = read_text_1.readText, resolv
     const packageJson = typeof options.packageJson === "string" ? options.packageJson : undefined;
     const composerLock = typeof options.composerLock === "string" ? options.composerLock : undefined;
     const pythonLock = typeof options.pythonLock === "string" ? options.pythonLock : undefined;
+    const wordpressPlugins = typeof options.wordpressPlugins === "string" ? options.wordpressPlugins : undefined;
+    const wordpressThemes = typeof options.wordpressThemes === "string" ? options.wordpressThemes : undefined;
     const explicitManager = typeof options.manager === "string" ? options.manager : undefined;
     const manager = explicitManager ?? (lockfile ? inferManager(lockfile) : null);
-    if (!lockfile && !packageJson && !composerLock && !pythonLock) {
-        (0, cli_error_1.fail)("Provide --lockfile, --composer-lock, --python-lock and/or --package-json.");
+    const files = [
+        lockfile,
+        packageJson,
+        composerLock,
+        pythonLock,
+        wordpressPlugins,
+        wordpressThemes,
+    ];
+    if (!files.some(Boolean)) {
+        (0, cli_error_1.fail)("Provide --lockfile, --composer-lock, --python-lock, --wordpress-plugins, --wordpress-themes and/or --package-json.");
     }
     if (lockfile) {
         validateAnalyzeFilePath("--lockfile", lockfile, resolveRealPathFn);
@@ -105,6 +123,12 @@ function createAnalyzePayload(options, readTextFn = read_text_1.readText, resolv
     }
     if (pythonLock) {
         validateAnalyzeFilePath("--python-lock", pythonLock, resolveRealPathFn);
+    }
+    if (wordpressPlugins) {
+        validateAnalyzeFilePath("--wordpress-plugins", wordpressPlugins, resolveRealPathFn);
+    }
+    if (wordpressThemes) {
+        validateAnalyzeFilePath("--wordpress-themes", wordpressThemes, resolveRealPathFn);
     }
     if (lockfile && !manager) {
         (0, cli_error_1.fail)("Could not infer package manager. Pass --manager explicitly.");
@@ -123,7 +147,7 @@ function createAnalyzePayload(options, readTextFn = read_text_1.readText, resolv
         (0, cli_error_1.fail)("Pass only one file of Python.");
     }
     if (options.installSize && !packageJson && language !== "npm") {
-        (0, cli_error_1.fail)("--install-size needs an npm lockfile or package.json. Packagist and PyPI are not measured.");
+        (0, cli_error_1.fail)("--install-size needs an npm lockfile or package.json. Packagist, PyPI and WordPress are not measured.");
     }
     if (options.metadataCheck && !packageJson) {
         (0, cli_error_1.fail)("--metadata-check requires --package-json.");
@@ -142,6 +166,12 @@ function createAnalyzePayload(options, readTextFn = read_text_1.readText, resolv
     }
     if (pythonLock) {
         payload.pythonLockContent = removeCredentials(readTextFn(pythonLock));
+    }
+    if (wordpressPlugins) {
+        payload.wordpressPluginsContent = readTextFn(wordpressPlugins);
+    }
+    if (wordpressThemes) {
+        payload.wordpressThemesContent = readTextFn(wordpressThemes);
     }
     if (options.metadataCheck || options.installSize) {
         payload.options = {

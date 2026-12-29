@@ -1,3 +1,5 @@
+import { writeFile } from "node:fs/promises";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -29,6 +31,10 @@ describe("small helpers", () => {
     const filePath = await createTempFile("hello");
 
     try {
+      expect(readText(filePath)).toBe("hello");
+
+      // As PowerShell on Windows writes it.
+      await writeFile(filePath, Buffer.from("\uFEFFhello", "utf16le"));
       expect(readText(filePath)).toBe("hello");
     } finally {
       await removeTempFile(filePath);
