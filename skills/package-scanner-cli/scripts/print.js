@@ -13,12 +13,12 @@ Usage:
 
 Commands:
   health
-  search --name <package> [--version <version>]
-  metadata --name <package> [--version <version>]
-  vulnerabilities --name <package> [--version <version>]
+  search --name <package> [--version <version>] [--ecosystem <npm|composer|pypi>]
+  metadata --name <package> [--version <version>] [--ecosystem <npm|composer|pypi>]
+  vulnerabilities --name <package> [--version <version>] [--ecosystem <npm|composer|pypi>]
   report --analysis-id <id>
   install-size --analysis-id <id> [--limit <1-100>]
-  analyze [--lockfile <path>] [--composer-lock <path>] [--package-json <path>] [--manager <npm|pnpm|yarn|bun|composer>] [--metadata-check] [--install-size]
+  analyze [--lockfile <path>] [--composer-lock <path>] [--python-lock <path>] [--package-json <path>] [--manager <npm|pnpm|yarn|bun|composer|uv|poetry|pip>] [--metadata-check] [--install-size]
 
 Common options:
   --base-url <url>   PackageScanner API base URL (HTTPS, or HTTP on localhost)

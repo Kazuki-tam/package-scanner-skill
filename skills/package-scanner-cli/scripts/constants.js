@@ -1,17 +1,23 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.FORBIDDEN_UPLOAD_PATTERNS = exports.FORBIDDEN_UPLOAD_BASENAMES = exports.SUPPORTED_LOCKFILE_NAMES = exports.COMPOSER_LOCKFILE_BASENAME = exports.SUPPORTED_PACKAGE_JSON_BASENAME = exports.LOCKFILE_TO_MANAGER = exports.PACKAGE_MANAGERS = exports.DEFAULT_BASE_URL = void 0;
+exports.FORBIDDEN_UPLOAD_PATTERNS = exports.FORBIDDEN_UPLOAD_BASENAMES = exports.SUPPORTED_LOCKFILE_NAMES = exports.PYTHON_LOCKFILE_BASENAMES = exports.COMPOSER_LOCKFILE_BASENAME = exports.SUPPORTED_PACKAGE_JSON_BASENAME = exports.LOCKFILE_TO_MANAGER = exports.ECOSYSTEMS = exports.PACKAGE_MANAGERS = exports.DEFAULT_BASE_URL = void 0;
 exports.DEFAULT_BASE_URL = "https://www.package-scanner.dev/api";
-exports.PACKAGE_MANAGERS = new Set(["npm", "pnpm", "yarn", "bun", "composer"]);
+exports.PACKAGE_MANAGERS = ["npm", "pnpm", "yarn", "bun", "composer", "uv", "poetry", "pip"];
+/** Where a package is looked up by name. Without one, the service goes by the form of the name. */
+exports.ECOSYSTEMS = ["npm", "composer", "pypi"];
 exports.LOCKFILE_TO_MANAGER = {
     "package-lock.json": "npm",
     "pnpm-lock.yaml": "pnpm",
     "yarn.lock": "yarn",
     "bun.lock": "bun",
     "composer.lock": "composer",
+    "uv.lock": "uv",
+    "poetry.lock": "poetry",
+    "requirements.txt": "pip",
 };
 exports.SUPPORTED_PACKAGE_JSON_BASENAME = "package.json";
 exports.COMPOSER_LOCKFILE_BASENAME = "composer.lock";
+exports.PYTHON_LOCKFILE_BASENAMES = ["uv.lock", "poetry.lock", "requirements.txt"];
 exports.SUPPORTED_LOCKFILE_NAMES = new Set(Object.keys(exports.LOCKFILE_TO_MANAGER));
 exports.FORBIDDEN_UPLOAD_BASENAMES = new Set([
     ".npmrc",

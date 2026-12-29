@@ -7,12 +7,15 @@ For endpoint details and portable `curl` / Node snippets, see [reference.md](ref
 - "Check this `pnpm-lock.yaml` for security issues"
 - "Scan this Laravel project, npm and Composer"
 - "Does our `composer.lock` have vulnerable packages?"
+- "Are the packages in this `uv.lock` safe?"
+- "Check our `requirements.txt` for malware"
 - "Are there any risky dependencies in `package.json`?"
 - "Is `event-stream@3.3.6` flagged as malware?"
-- "Look up this npm or Packagist package for vulnerabilities or suspicious release timing"
+- "Look up this npm, Packagist or PyPI package for vulnerabilities or suspicious release timing"
 - "Check supply-chain risk with the CLI"
 - "Is the Node.js version of this project still safe?"
 - "Does our PHP version still get security fixes?"
+- "Does this project use a Python version without security fixes?"
 - "Does the pnpm version in this project have known vulnerabilities?"
 - "Scan again, but leave out the vulnerabilities we accepted"
 - "Which dependencies make `node_modules` so heavy?"
@@ -50,6 +53,23 @@ Expected behavior:
 3. Report the findings of both together, and name the ecosystem of each package. Entries of Composer have `ecosystem: "composer"`.
 4. Report the PHP version from the `runtime` entries with `name: "php"`. If the only one has `source: "composer-lock"`, say that the version that runs was not checked.
 5. Fix Composer packages with `composer update vendor/name`, and scan again.
+
+### Python project
+
+User request:
+
+```text
+Check the Python dependencies of this project.
+```
+
+Expected behavior:
+
+1. Take `uv.lock` or `poetry.lock` if there is one, and `requirements.txt` otherwise. Check a `requirements.txt` for credentials in addresses, and do not print any.
+2. Confirm it is acceptable to upload the file and `.python-version` to the public PackageScanner service.
+3. Send them with `curl -F` in one request to `/ci/analyze/raw`, as `python-lock` and `python-version-file`, with `manager` set to `uv`, `poetry` or `pip`. When the app has an npm lockfile too, send both in one request with the `manager` of npm.
+4. Report the findings, and the Python version from the `runtime` entries with `name: "python"`. If the only one has `source: "python-lock"`, say that the version that runs was not checked.
+5. If the result has `isPartialRequirements`, say that indirect dependencies were not checked, and suggest a lockfile or the output of `uv export` or pip-compile.
+6. Update with `uv lock --upgrade-package <name>==<targetVersion>` or `poetry update --lock <name>`, and scan again before installing.
 
 ### Accepted vulnerabilities
 

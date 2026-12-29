@@ -58,6 +58,13 @@ describe("executeCommand", () => {
       { timeout: 120 },
     ],
     [
+      "search of a package of PyPI",
+      ["search", "--name", "requests", "--ecosystem", "pypi"],
+      "GET",
+      "https://www.package-scanner.dev/api/malware-db/search?name=requests&ecosystem=pypi",
+      { timeout: 120 },
+    ],
+    [
       "report",
       ["report", "--analysis-id", "abc123"],
       "GET",
@@ -133,6 +140,9 @@ describe("executeCommand", () => {
       await expect(executeCommand([name])).rejects.toThrow(`Unknown command: ${name}`);
     }
     await expect(executeCommand(["search"])).rejects.toThrow("Missing required option: --name");
+    await expect(
+      executeCommand(["search", "--name", "requests", "--ecosystem", "python"]),
+    ).rejects.toThrow("--ecosystem must be one of npm, composer, pypi.");
     await expect(executeCommand(["install-size"])).rejects.toThrow(
       "Missing required option: --analysis-id",
     );

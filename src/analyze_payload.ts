@@ -6,6 +6,7 @@ import {
   FORBIDDEN_UPLOAD_PATTERNS,
   LOCKFILE_TO_MANAGER,
   PACKAGE_MANAGERS,
+  PYTHON_LOCKFILE_BASENAMES,
   SUPPORTED_PACKAGE_JSON_BASENAME,
   SUPPORTED_LOCKFILE_NAMES,
 } from "./constants";
@@ -13,17 +14,26 @@ import { fail } from "./cli_error";
 import { readText, resolveRealPath } from "./read_text";
 import type { CommandOptions, JsonObject, ReadTextFn, ResolveRealPathFn } from "./types";
 
-type AnalyzeFileOption = "--lockfile" | "--package-json" | "--composer-lock";
+type AnalyzeFileOption = "--lockfile" | "--package-json" | "--composer-lock" | "--python-lock";
+type LockfileLanguage = "npm" | "composer" | "python";
 
 const ALLOWED_ANALYZE_BASENAMES: Record<AnalyzeFileOption, ReadonlySet<string>> = {
   "--lockfile": SUPPORTED_LOCKFILE_NAMES,
   "--package-json": new Set([SUPPORTED_PACKAGE_JSON_BASENAME]),
   "--composer-lock": new Set([COMPOSER_LOCKFILE_BASENAME]),
+  "--python-lock": new Set(PYTHON_LOCKFILE_BASENAMES),
 };
 
 export function inferManager(lockfilePath: string): string | null {
   const fileName = path.basename(lockfilePath);
   return Object.hasOwn(LOCKFILE_TO_MANAGER, fileName) ? LOCKFILE_TO_MANAGER[fileName] : null;
+}
+
+function getLanguage(manager: string): LockfileLanguage {
+  if (manager === "composer") {
+    return "composer";
+  }
+  return ["uv", "poetry", "pip"].includes(manager) ? "python" : "npm";
 }
 
 function isForbiddenUploadBasename(fileName: string): boolean {
@@ -46,7 +56,11 @@ function getInvalidAnalyzeBasenameMessage(optionName: AnalyzeFileOption): string
     return `--composer-lock only accepts files named ${COMPOSER_LOCKFILE_BASENAME}.`;
   }
 
-  return "--lockfile only accepts package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, or composer.lock.";
+  if (optionName === "--python-lock") {
+    return "--python-lock only accepts files named uv.lock, poetry.lock, or requirements.txt.";
+  }
+
+  return "--lockfile only accepts package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, composer.lock, uv.lock, poetry.lock, or requirements.txt.";
 }
 
 function validateAnalyzeBasename(optionName: AnalyzeFileOption, fileName: string): void {
@@ -83,6 +97,21 @@ function validateAnalyzeFilePath(
   }
 }
 
+/**
+ * Takes user names, passwords and queries out of addresses, such as that of a private index in a
+ * requirements.txt. The service needs none of them.
+ */
+export function removeCredentials(content: string): string {
+  return content.replace(/[^\s"']+/g, (word) => {
+    if (!word.includes("://")) {
+      return word;
+    }
+    const [address, ...fragment] = word.replace(/:\/\/[^/]*@/g, "://").split("#");
+    const [location] = address.split("?");
+    return [location, ...fragment].join("#");
+  });
+}
+
 export function createAnalyzePayload(
   options: CommandOptions,
   readTextFn: ReadTextFn = readText,
@@ -91,11 +120,12 @@ export function createAnalyzePayload(
   const lockfile = typeof options.lockfile === "string" ? options.lockfile : undefined;
   const packageJson = typeof options.packageJson === "string" ? options.packageJson : undefined;
   const composerLock = typeof options.composerLock === "string" ? options.composerLock : undefined;
+  const pythonLock = typeof options.pythonLock === "string" ? options.pythonLock : undefined;
   const explicitManager = typeof options.manager === "string" ? options.manager : undefined;
   const manager = explicitManager ?? (lockfile ? inferManager(lockfile) : null);
 
-  if (!lockfile && !packageJson && !composerLock) {
-    fail("Provide --lockfile, --composer-lock and/or --package-json.");
+  if (!lockfile && !packageJson && !composerLock && !pythonLock) {
+    fail("Provide --lockfile, --composer-lock, --python-lock and/or --package-json.");
   }
 
   if (lockfile) {
@@ -110,27 +140,37 @@ export function createAnalyzePayload(
     validateAnalyzeFilePath("--composer-lock", composerLock, resolveRealPathFn);
   }
 
+  if (pythonLock) {
+    validateAnalyzeFilePath("--python-lock", pythonLock, resolveRealPathFn);
+  }
+
   if (lockfile && !manager) {
     fail("Could not infer package manager. Pass --manager explicitly.");
   }
 
-  if (manager && !PACKAGE_MANAGERS.has(manager)) {
-    fail("--manager must be one of npm, pnpm, yarn, bun, composer.");
+  if (manager && !PACKAGE_MANAGERS.includes(manager)) {
+    fail(`--manager must be one of ${PACKAGE_MANAGERS.join(", ")}.`);
   }
 
-  const isComposerLockfile = lockfile !== undefined && inferManager(lockfile) === "composer";
+  const language = lockfile ? getLanguage(inferManager(lockfile) as string) : undefined;
 
-  if (lockfile && isComposerLockfile !== (manager === "composer")) {
-    fail("--manager composer goes with a composer.lock, and with no other lockfile.");
+  if (manager && language && getLanguage(manager) !== language) {
+    fail(
+      "--manager does not match the lockfile. composer goes with a composer.lock, and uv, poetry and pip with a file of Python.",
+    );
   }
 
-  if (isComposerLockfile && composerLock) {
+  if (language === "composer" && composerLock) {
     fail("Pass the composer.lock only once.");
   }
 
-  if (options.installSize && !packageJson && (!lockfile || isComposerLockfile)) {
+  if (language === "python" && pythonLock) {
+    fail("Pass only one file of Python.");
+  }
+
+  if (options.installSize && !packageJson && language !== "npm") {
     fail(
-      "--install-size needs an npm lockfile or package.json. Packagist does not tell the sizes.",
+      "--install-size needs an npm lockfile or package.json. Packagist and PyPI are not measured.",
     );
   }
 
@@ -141,7 +181,8 @@ export function createAnalyzePayload(
   const payload: JsonObject = {};
 
   if (lockfile) {
-    payload.lockfileContent = readTextFn(lockfile);
+    const content = readTextFn(lockfile);
+    payload.lockfileContent = language === "python" ? removeCredentials(content) : content;
     payload.manager = manager as string;
   }
 
@@ -151,6 +192,10 @@ export function createAnalyzePayload(
 
   if (composerLock) {
     payload.composerLockContent = readTextFn(composerLock);
+  }
+
+  if (pythonLock) {
+    payload.pythonLockContent = removeCredentials(readTextFn(pythonLock));
   }
 
   if (options.metadataCheck || options.installSize) {

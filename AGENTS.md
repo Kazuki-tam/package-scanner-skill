@@ -4,7 +4,7 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## Repository purpose
 
-Public `skills` ecosystem repository that ships the `package-scanner-cli` skill. The skill lets coding agents call the public PackageScanner HTTP API (`https://www.package-scanner.dev/api`) to scan npm manifests/lockfiles and `composer.lock`, search for malware history, inspect registry metadata, and check vulnerabilities.
+Public `skills` ecosystem repository that ships the `package-scanner-cli` skill. The skill lets coding agents call the public PackageScanner HTTP API (`https://www.package-scanner.dev/api`) to scan npm manifests/lockfiles, `composer.lock` and the files of Python (`uv.lock`, `poetry.lock`, `requirements.txt`), search for malware history, inspect registry metadata, and check vulnerabilities.
 
 ## Dev environment
 
@@ -86,9 +86,10 @@ Two-layer layout: **TypeScript source** lives outside the published skill; the *
 
 Analyze-payload rules enforced in `createAnalyzePayload` (see `src/analyze_payload.ts`):
 
-- Supported lockfiles only: `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `composer.lock`. `bun.lockb` is explicitly rejected.
+- Supported lockfiles only: `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `composer.lock`, `uv.lock`, `poetry.lock`, `requirements.txt`. `bun.lockb` is explicitly rejected.
 - Manager is inferred from lockfile basename; can be overridden with `--manager`.
 - `--composer-lock` takes a `composer.lock` next to an npm lockfile. `--manager composer` goes only with a `composer.lock`.
+- `--python-lock` takes a file of Python next to an npm lockfile. `--manager uv`, `poetry` and `pip` go only with one. `removeCredentials` takes credentials out of its addresses; keep that for every file of Python that is sent.
 - `--install-size` needs an npm file.
 - `--metadata-check` requires `--package-json`.
 
