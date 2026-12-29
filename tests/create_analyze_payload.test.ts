@@ -87,11 +87,13 @@ describe("createAnalyzePayload", () => {
       [
         "--index-url https://user:secret@pypi.example/simple?token=secret",
         'app @ git+https://secret@git.example/app@v1#egg=app ; python_version > "3"',
+        "--extra-index-url https://user:it's?a#secret@pypi.example/simple",
         "requests==2.32.3",
       ].join("\n");
     const expected = [
       "--index-url https://pypi.example/simple",
       'app @ git+https://git.example/app@v1#egg=app ; python_version > "3"',
+      "--extra-index-url https://pypi.example/simple",
       "requests==2.32.3",
     ].join("\n");
 

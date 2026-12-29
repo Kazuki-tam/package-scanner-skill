@@ -76,6 +76,7 @@ curl -sS --fail-with-body --max-time 120 -F "python-lock=@uv.lock" \
   "https://www.package-scanner.dev/api/ci/analyze/raw?manager=uv"
 ```
 
+- Leave out `python-version-file` when the project has no `.python-version`.
 - Send one file of Python for each scan: `uv.lock` or `poetry.lock` if there is one, and `requirements.txt` otherwise.
 - **Check a `requirements.txt` for credentials first.** The address of a private index can hold a user name, a password or a token, such as `--index-url https://user:token@…`. `curl` sends them. When there are any, use `analyze --python-lock` of the helper, which takes them out of the addresses, or send a copy without them.
 - A `requirements.txt` that people wrote names only some of the packages that get installed. The result then has `isPartialRequirements: true`, and its verdict is never `clear`. The output of `uv export`, `uv pip compile` or pip-compile names all of them, so ask for such a file or a lockfile to have the rest checked.
