@@ -131,7 +131,7 @@ Expected behavior:
 
 ```markdown
 Scan target: pnpm-lock.yaml + package.json
-Verdict: findings detected
+Verdict: malicious
 
 Key findings:
 
@@ -141,7 +141,9 @@ Key findings:
 
 Next action:
 
-- Remove the flagged package and regenerate the lockfile
+- Malware first: do not install from this lockfile. Remove example-package, or replace it with the release that `replace-version` names
+- If example-package@1.2.3 was ever installed, replace the tokens which that machine or CI job could reach
+- Then update lodash to the `targetVersion` of its action, after checking that release
 ```
 
 When some packages could not be checked:

@@ -225,6 +225,49 @@ Errors, none of which is a clean result:
 - `413` `FILE_TOO_LARGE`: the files are larger than 4.5 MB together. The body can be plain text instead of JSON, so go by the HTTP status.
 - `422`: no package was found, so nothing was checked. Check `manager`, and that the file was sent unchanged.
 
+## Assessment
+
+`POST /ci/analyze/raw`, `POST /ci/analyze` and `GET /report/<analysisId>` return one verdict and the next steps:
+
+```json
+{
+  "assessment": {
+    "verdict": "vulnerable",
+    "isComplete": true,
+    "highestSeverity": "HIGH",
+    "handling": [
+      { "finding": "vulnerability", "do": ["..."], "never": ["..."], "tellPerson": ["..."] }
+    ],
+    "actions": [
+      {
+        "type": "update-package",
+        "name": "ws",
+        "version": "7.5.9",
+        "isDirect": true,
+        "via": null,
+        "severity": "HIGH",
+        "advisoryIds": ["GHSA-3h5v-q93c-6h6q"],
+        "targetVersion": "7.5.10",
+        "isBreaking": false,
+        "unfixedAdvisoryIds": []
+      }
+    ]
+  }
+}
+```
+
+- `verdict`: the first that applies of `malicious`, `vulnerable`, `incomplete` (not everything was checked, which is not a pass), `review` (a signal needs a look) and `clear`.
+- `handling`: how to act on each kind of finding. The texts are fixed and hold nothing from a package or an advisory. Left out when no package has a finding.
+- `actions` for malware:
+  - `replace-version`: only some releases of the package are malware. Use exactly `targetVersion`. It can be older than the malicious release, so do not leave a range that accepts both.
+  - `remove-package`: no release is known to be safe. With `isReplacementUnchecked: true`, a source did not answer: do not install the release, and scan again before you remove the package for good.
+- `actions` for vulnerabilities:
+  - `update-package`: `targetVersion` covers every known fix. With `isTargetUnchecked: true`, nobody could tell whether it is malware, so check it first.
+  - `no-fix-available`: leave it open and say so. With `isFixUnchecked: true`, there is a fix that could not be checked for malware: scan again later.
+  - `maliciousFixes` on either: releases that an advisory names as the fix, but that are known malware. Never install one.
+- `plan` tells how to get there when other packages need the old release: `refresh-lockfile`, `update-dependents` (with `steps`) or `override` (with `blockedBy`). Installing the target next to them leaves the old copy in place.
+- A package that is both malware and vulnerable is only listed as malware.
+
 ## Accepted vulnerabilities
 
 A JSON array of up to 200 vulnerabilities that a person accepted. Send the file as `accepted-vulnerabilities` to `POST /ci/analyze/raw`, or the array as `options.acceptedVulnerabilities` to `POST /ci/analyze`. Nothing is remembered between requests.
