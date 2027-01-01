@@ -120,6 +120,21 @@ describe("createAnalyzePayload", () => {
     );
   });
 
+  it("takes them out of every file of npm and Composer", () => {
+    const read = () => '{"a":"git+https://user:secret@git.example/a.git?token=secret#v1"}';
+    const payload = createAnalyzePayload(
+      { lockfile: "package-lock.json", packageJson: "package.json", composerLock: "composer.lock" },
+      read,
+    );
+
+    const expected = '{"a":"git+https://git.example/a.git#v1"}';
+    expect(payload).toMatchObject({
+      lockfileContent: expected,
+      packageJsonContent: expected,
+      composerLockContent: expected,
+    });
+  });
+
   it("asks for the install size, with a lockfile alone too", () => {
     const read = () => "content";
 

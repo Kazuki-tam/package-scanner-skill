@@ -13,6 +13,7 @@ import {
   WORDPRESS_THEMES_BASENAME,
 } from "./constants";
 import { fail } from "./cli_error";
+import { removeCredentials } from "./credentials";
 import { readText, resolveRealPath } from "./read_text";
 import type { CommandOptions, JsonObject, ReadTextFn, ResolveRealPathFn } from "./types";
 
@@ -115,24 +116,6 @@ function validateAnalyzeFilePath(
   }
 }
 
-/**
- * Takes user names, passwords and queries out of addresses, such as that of a private index in a
- * requirements.txt. The service needs none of them.
- */
-export function removeCredentials(content: string): string {
-  // First on their own, because a password can hold the characters that end an address below.
-  const withoutUsers = content.replace(/:\/\/[^\s/"]*@/g, "://");
-
-  return withoutUsers.replace(/[^\s"']+/g, (word) => {
-    if (!word.includes("://")) {
-      return word;
-    }
-    const [address, ...fragment] = word.split("#");
-    const [location] = address.split("?");
-    return [location, ...fragment].join("#");
-  });
-}
-
 export function createAnalyzePayload(
   options: CommandOptions,
   readTextFn: ReadTextFn = readText,
@@ -225,17 +208,16 @@ export function createAnalyzePayload(
   const payload: JsonObject = {};
 
   if (lockfile) {
-    const content = readTextFn(lockfile);
-    payload.lockfileContent = language === "python" ? removeCredentials(content) : content;
+    payload.lockfileContent = removeCredentials(readTextFn(lockfile));
     payload.manager = manager as string;
   }
 
   if (packageJson) {
-    payload.packageJsonContent = readTextFn(packageJson);
+    payload.packageJsonContent = removeCredentials(readTextFn(packageJson));
   }
 
   if (composerLock) {
-    payload.composerLockContent = readTextFn(composerLock);
+    payload.composerLockContent = removeCredentials(readTextFn(composerLock));
   }
 
   if (pythonLock) {
