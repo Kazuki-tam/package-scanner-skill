@@ -93,10 +93,11 @@ curl -sS --fail-with-body --max-time 120 \
 
 Run it in the folder of the site, and keep the lists out of that folder. For the themes alone, set `manager` to `wordpress-themes`.
 
-### Analyze a file of Python without the credentials in its addresses
+### Analyze files without the credentials in their addresses
 
 ```bash
 node skills/package-scanner-cli/scripts/package_scanner.js analyze --python-lock requirements.txt
+node skills/package-scanner-cli/scripts/package_scanner.js analyze --lockfile package-lock.json --package-json package.json
 ```
 
 ### Analyze with a list of accepted vulnerabilities
@@ -209,7 +210,7 @@ JS
 
 ## `POST /ci/analyze/raw`
 
-Send the files as a multipart form (`curl -F`), each one unchanged:
+Send the files as a multipart form (`curl -F`), each one unchanged. `package.json` and the lockfiles must hold no credentials in their addresses, such as `git+https://user:token@…`. The helper takes them out, and `curl` does not:
 
 | Field                      | File                                                                 | Required                                                      |
 | -------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------- |
@@ -460,7 +461,7 @@ Rules:
 - `enableInstallSize` needs an npm lockfile or `package.json`. It adds `installSize` to the response, with the 10 heaviest direct dependencies. This endpoint stores no report, so its `analysisId` does not work with `GET /report/<analysisId>`.
 - Helper CLI validation accepts only `package.json` for `--package-json`.
 - Helper CLI validation accepts only `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `composer.lock`, `uv.lock`, `poetry.lock`, or `requirements.txt` for `--lockfile`, only `composer.lock` for `--composer-lock`, only the three files of Python for `--python-lock`, only `wp-plugins.json` for `--wordpress-plugins`, and only `wp-themes.json` for `--wordpress-themes`. Use `--composer-lock` and `--python-lock` next to an npm lockfile. The helper has no option for a Dockerfile, a version file or a list of accepted vulnerabilities.
-- The helper takes user names, passwords and queries out of the addresses in a file of Python. Nothing else in it is changed.
+- The helper takes user names, passwords and queries out of the addresses in `package.json`, the lockfiles of npm and Composer and the files of Python. Nothing else in them is changed.
 - `composer.json`, `pyproject.toml`, `Pipfile.lock`, `pdm.lock` and `pylock.toml` are not supported.
 - Helper CLI validation rejects sensitive filenames such as `.npmrc`, `auth.json`, `.env*`, and `credentials.json`.
 - The helper refuses a symbolic link that leads to a file with another name, and a `--base-url` that is not HTTPS (plain HTTP is accepted only for localhost).

@@ -98,7 +98,7 @@ package-scanner-skill/
 - The helper sends only the files you explicitly pass as `--lockfile`, `--composer-lock`, `--python-lock`, `--wordpress-plugins`, `--wordpress-themes`, and `--package-json`.
 - `--package-json` only accepts files named `package.json`.
 - `--lockfile` only accepts `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `composer.lock`, `uv.lock`, `poetry.lock`, or `requirements.txt`. `--composer-lock` only accepts `composer.lock`, `--python-lock` only the three files of Python, `--wordpress-plugins` only `wp-plugins.json`, and `--wordpress-themes` only `wp-themes.json`.
-- The helper takes user names, passwords and queries out of the addresses in a file of Python before it sends it. `curl` does not, so the skill tells agents to check a `requirements.txt` first.
+- The helper takes user names, passwords and queries out of the addresses in the lockfiles and `package.json` before it sends them. `curl` does not, so the skill tells agents to check these files first.
 - The helper rejects sensitive filenames such as `.npmrc`, `auth.json`, `.env*`, and `credentials.json`.
 - The helper refuses a symbolic link that leads to a file with another name, and a `--base-url` that is not HTTPS (plain HTTP is accepted only for localhost).
 - `curl` sends whatever file it is given. The skill tells agents to send only a supported lockfile, the lists of WordPress, `package.json`, a Dockerfile without secrets, `.nvmrc` or `.node-version`, `.php-version`, `.python-version`, `wp-includes/version.php`, and the list of accepted vulnerabilities.

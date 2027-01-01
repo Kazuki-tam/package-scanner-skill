@@ -89,7 +89,7 @@ Analyze-payload rules enforced in `createAnalyzePayload` (see `src/analyze_paylo
 - Supported lockfiles only: `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `composer.lock`, `uv.lock`, `poetry.lock`, `requirements.txt`. `bun.lockb` is explicitly rejected.
 - Manager is inferred from lockfile basename; can be overridden with `--manager`.
 - `--composer-lock` takes a `composer.lock` next to an npm lockfile. `--manager composer` goes only with a `composer.lock`.
-- `--python-lock` takes a file of Python next to an npm lockfile. `--manager uv`, `poetry` and `pip` go only with one. `removeCredentials` takes credentials out of its addresses; keep that for every file of Python that is sent.
+- `--python-lock` takes a file of Python next to an npm lockfile. `--manager uv`, `poetry` and `pip` go only with one. `removeCredentials` (`src/credentials.ts`) takes credentials out of addresses; keep that for `package.json` and every lockfile that is sent.
 - `--wordpress-plugins` and `--wordpress-themes` take the lists of WP-CLI, and only under the names `wp-plugins.json` and `wp-themes.json`, so that no other file can be sent.
 - `--install-size` needs an npm file.
 - `--metadata-check` requires `--package-json`.

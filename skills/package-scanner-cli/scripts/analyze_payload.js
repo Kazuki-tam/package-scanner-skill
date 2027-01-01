@@ -4,11 +4,11 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.inferManager = inferManager;
-exports.removeCredentials = removeCredentials;
 exports.createAnalyzePayload = createAnalyzePayload;
 const node_path_1 = __importDefault(require("node:path"));
 const constants_1 = require("./constants");
 const cli_error_1 = require("./cli_error");
+const credentials_1 = require("./credentials");
 const read_text_1 = require("./read_text");
 const ALLOWED_ANALYZE_BASENAMES = {
     "--lockfile": constants_1.SUPPORTED_LOCKFILE_NAMES,
@@ -76,22 +76,6 @@ function validateAnalyzeFilePath(optionName, filePath, resolveRealPathFn) {
         (0, cli_error_1.fail)(`Refusing to send a file via ${optionName} that is a link to a file with another name: ${fileName} -> ${realFileName}`);
     }
 }
-/**
- * Takes user names, passwords and queries out of addresses, such as that of a private index in a
- * requirements.txt. The service needs none of them.
- */
-function removeCredentials(content) {
-    // First on their own, because a password can hold the characters that end an address below.
-    const withoutUsers = content.replace(/:\/\/[^\s/"]*@/g, "://");
-    return withoutUsers.replace(/[^\s"']+/g, (word) => {
-        if (!word.includes("://")) {
-            return word;
-        }
-        const [address, ...fragment] = word.split("#");
-        const [location] = address.split("?");
-        return [location, ...fragment].join("#");
-    });
-}
 function createAnalyzePayload(options, readTextFn = read_text_1.readText, resolveRealPathFn = read_text_1.resolveRealPath) {
     const lockfile = typeof options.lockfile === "string" ? options.lockfile : undefined;
     const packageJson = typeof options.packageJson === "string" ? options.packageJson : undefined;
@@ -154,18 +138,17 @@ function createAnalyzePayload(options, readTextFn = read_text_1.readText, resolv
     }
     const payload = {};
     if (lockfile) {
-        const content = readTextFn(lockfile);
-        payload.lockfileContent = language === "python" ? removeCredentials(content) : content;
+        payload.lockfileContent = (0, credentials_1.removeCredentials)(readTextFn(lockfile));
         payload.manager = manager;
     }
     if (packageJson) {
-        payload.packageJsonContent = readTextFn(packageJson);
+        payload.packageJsonContent = (0, credentials_1.removeCredentials)(readTextFn(packageJson));
     }
     if (composerLock) {
-        payload.composerLockContent = readTextFn(composerLock);
+        payload.composerLockContent = (0, credentials_1.removeCredentials)(readTextFn(composerLock));
     }
     if (pythonLock) {
-        payload.pythonLockContent = removeCredentials(readTextFn(pythonLock));
+        payload.pythonLockContent = (0, credentials_1.removeCredentials)(readTextFn(pythonLock));
     }
     if (wordpressPlugins) {
         payload.wordpressPluginsContent = readTextFn(wordpressPlugins);

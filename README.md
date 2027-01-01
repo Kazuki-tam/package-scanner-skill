@@ -84,7 +84,7 @@ you pass to the public API. The helper only accepts `package.json` for
 sensitive filenames. It refuses a symbolic link that leads to a file with another
 name, and a `--base-url` that is not HTTPS (plain HTTP is accepted only for
 localhost). It reads only regular files of at most 12 MB, and
-takes credentials out of the addresses in a file of Python. Scans with `curl` can also send a Dockerfile, `.nvmrc` or
+takes credentials out of the addresses in the lockfiles and `package.json`. Scans with `curl` can also send a Dockerfile, `.nvmrc` or
 `.node-version`, `.php-version`, `.python-version`, `wp-includes/version.php`, and a list of accepted vulnerabilities, without a
 filename check and unchanged. For details and
 how to report vulnerabilities, see [SECURITY.md](SECURITY.md).
