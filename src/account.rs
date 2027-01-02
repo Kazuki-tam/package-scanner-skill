@@ -19,8 +19,9 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::{Value, json};
 
 use crate::args::{Connection, LoginOptions, WhoamiOptions};
+use crate::files::Project;
 use crate::output::{SCHEMA_VERSION, print, print_json, tell, tell_address};
-use crate::request::{Client, RequestError};
+use crate::request::{Client, RequestError, SaveTarget};
 use crate::text::to_line;
 use crate::{Failure, Outcome};
 use callback::Listener;
@@ -90,6 +91,22 @@ impl<'a> Session<'a> {
             .get_as(&format!("/mcp/teams/v1{path}"), &self.access_token)
             .map_err(to_failure)
     }
+
+    /// The name of the person, and nothing when they did not allow pkscan to save.
+    pub fn check_save(&self) -> Result<String, Failure> {
+        let account = self.get("/account")?;
+        if account["canSave"] != true {
+            return Err(Failure::LoginNeeded(
+                "You did not allow pkscan to save scans. Run `pkscan login --allow-save`."
+                    .to_owned(),
+            ));
+        }
+        Ok(read_name(&account))
+    }
+
+    pub fn save(&self, project: &Project, target: &SaveTarget) -> Result<Value, RequestError> {
+        self.client.save(project, target, &self.access_token)
+    }
 }
 
 #[cfg(test)]
@@ -103,7 +120,7 @@ impl<'a> Session<'a> {
 }
 
 /// What the person has to answer with another login, and not with another try.
-fn to_failure(error: RequestError) -> Failure {
+pub fn to_failure(error: RequestError) -> Failure {
     match &error {
         RequestError::Refused { status: 401, .. } => Failure::LoginNeeded(LOGIN_NEEDED.to_owned()),
         RequestError::Refused { code, .. } if code == "NOT_GRANTED" => {
@@ -312,7 +329,7 @@ fn show_address(address: &str, options: &LoginOptions) {
 }
 
 fn describe_account(account: &Value, wanted_to_save: bool) -> String {
-    let name = to_line(account["account"]["name"].as_str().unwrap_or("(no name)"));
+    let name = read_name(account);
     let rights = match (account["canRead"] == true, account["canSave"] == true) {
         (true, true) => "pkscan can read the scans of your teams, and save new ones.",
         (true, false) if wanted_to_save => {
@@ -324,6 +341,10 @@ fn describe_account(account: &Value, wanted_to_save: bool) -> String {
         (false, _) => "You did not allow pkscan to read the scans of your teams.",
     };
     format!("{name}. {rights}")
+}
+
+fn read_name(account: &Value) -> String {
+    to_line(account["account"]["name"].as_str().unwrap_or("(no name)"))
 }
 
 #[cfg(test)]

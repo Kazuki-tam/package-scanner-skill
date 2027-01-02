@@ -1,28 +1,23 @@
-//! Shows what is saved in the projects of a team.
+//! The projects of a team: what is saved in them, and which one this directory belongs to.
 
 use std::path::Path;
 
 use serde_json::{Value, json};
 
 use crate::account::Session;
-use crate::args::{Connection, ProjectsOptions, StatusOptions};
+use crate::args::{Connection, InitOptions, ProjectsOptions, StatusOptions};
 use crate::findings::{count, list, token};
 use crate::output::{SCHEMA_VERSION, print, print_json};
-use crate::project_file::{self, is_project, read_private_scopes, read_project};
+use crate::project_file::{NAME, read_private_scopes, read_project, write_project};
 use crate::report::Report;
-use crate::request::Client;
+use crate::save::describe_changes;
 use crate::text::{Style, paint, to_line};
 use crate::{Failure, Outcome};
 
-pub fn run(options: &StatusOptions, connection: &Connection) -> Result<Outcome, Failure> {
+pub fn show_status(options: &StatusOptions, connection: &Connection) -> Result<Outcome, Failure> {
     let here = Path::new(".");
     let (project, private_scopes) = match &options.project {
-        Some(project) if is_project(project) => (project.clone(), Vec::new()),
-        Some(_) => {
-            return Err(Failure::Other(
-                "The project must look like team-id/project-id".to_owned(),
-            ));
-        }
+        Some(project) => (project.clone(), Vec::new()),
         None => (find_project(here)?, read_private_scopes([here])?),
     };
     let client = connection.open_for_teams()?;
@@ -30,11 +25,33 @@ pub fn run(options: &StatusOptions, connection: &Connection) -> Result<Outcome, 
     show(options, &answer, &private_scopes)
 }
 
-pub fn list_projects(
-    options: &ProjectsOptions,
-    connection: &Connection,
-) -> Result<Outcome, Failure> {
-    let client: Client = connection.open_for_teams()?;
+pub fn init(options: &InitOptions, connection: &Connection) -> Result<Outcome, Failure> {
+    let client = connection.open_for_teams()?;
+    let project = read_name(&Session::open(&client)?, &options.project)?;
+    write_project(Path::new("."), &options.project)?;
+    print(&format!("{NAME} now names the project {project}\n"))?;
+    Ok(Outcome::Passed)
+}
+
+/// Such as `Web (acme/web)`. Fails when there is no such project in a team of the person.
+pub fn read_name(session: &Session, project: &str) -> Result<String, Failure> {
+    let answer = session.get("/projects")?;
+    list(&answer["projects"])
+        .iter()
+        .find(|it| it["project"] == project)
+        .map(|it| {
+            let name = it["name"].as_str().map(to_line).unwrap_or_default();
+            format!("{name} ({project})")
+        })
+        .ok_or_else(|| {
+            Failure::Other(format!(
+                "There is no project {project}, or you are not in its team. `pkscan projects` lists yours."
+            ))
+        })
+}
+
+pub fn show_all(options: &ProjectsOptions, connection: &Connection) -> Result<Outcome, Failure> {
+    let client = connection.open_for_teams()?;
     let answer = Session::open(&client)?.get("/projects")?;
     if options.json {
         print_json(&json!({
@@ -51,8 +68,7 @@ pub fn list_projects(
 fn find_project(directory: &Path) -> Result<String, String> {
     read_project(directory)?.ok_or_else(|| {
         format!(
-            "No {} here names a project. Name one, such as `pkscan status team-id/project-id`. `pkscan projects` lists them.",
-            project_file::NAME
+            "No {NAME} here names a project. Name one, such as `pkscan status team-id/project-id`. `pkscan projects` lists them."
         )
     })
 }
@@ -113,16 +129,12 @@ fn describe_scan(answer: &Value) -> String {
             text(&scan["url"])
         )
     } else {
-        format!("No scan is saved yet\n{}\n", text(&project["url"]))
+        format!(
+            "No scan of the main branch is saved yet\n{}\n",
+            text(&project["url"])
+        )
     };
-    let changes = &answer["changes"];
-    if changes.is_object() {
-        output += &format!(
-            "Since the scan before: {} new, {} solved\n",
-            count(list(&changes["appeared"]).len(), "finding", "findings"),
-            list(&changes["resolved"]).len()
-        );
-    }
+    output += &describe_changes(&answer["changes"]);
     let waiting = list(&answer["scansBeforeMerge"]).len();
     if waiting > 0 {
         output += &format!(
@@ -177,7 +189,7 @@ fn to_date(value: &Value) -> String {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{describe_scan, find_project, format_projects, read_latest, show};
+    use super::{describe_scan, find_project, format_projects, read_latest, show, write_project};
     use crate::Outcome;
     use crate::account::Session;
     use crate::args::{FailOn, ResultOptions, StatusOptions};
@@ -245,7 +257,10 @@ mod tests {
             let outcome = show(&options(json), &answer, &[]).unwrap();
             assert_eq!(outcome, Outcome::Incomplete);
         }
-        assert!(describe_scan(&answer).contains("No scan is saved yet\nhttps://x.example/p\n"));
+        assert!(
+            describe_scan(&answer)
+                .contains("No scan of the main branch is saved yet\nhttps://x.example/p\n")
+        );
         // An answer without its report is not a clean one either.
         answer["scan"] = json!({});
         assert!(show(&options(false), &answer, &[]).is_err());
@@ -275,8 +290,19 @@ mod tests {
         let file = folder.join(".package-scanner.json");
         let error = find_project(&folder).unwrap_err();
         assert!(error.contains("No .package-scanner.json here names a project"));
-        std::fs::write(&file, r#"{"project":"acme/web"}"#).unwrap();
+        std::fs::write(&file, r#"{"privateScopes":["@acme"]}"#).unwrap();
+        write_project(&folder, "acme/web").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "{\n  \"privateScopes\": [\n    \"@acme\"\n  ],\n  \"project\": \"acme/web\"\n}\n"
+        );
         assert_eq!(find_project(&folder.join("app")).unwrap(), "acme/web");
+
+        // Another project is not replaced.
+        write_project(&folder, "acme/web").unwrap();
+        let error = write_project(&folder, "acme/api").unwrap_err();
+        assert!(error.contains("names the project acme/web"));
+
         std::fs::write(&file, r#"{"project":"acme/web?x"}"#).unwrap();
         assert!(
             find_project(&folder)

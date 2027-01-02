@@ -5,9 +5,10 @@ use std::time::Duration;
 
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::Value;
-use ureq::Agent;
 use ureq::http::{Response, Uri};
 use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, parse_pem};
+use ureq::typestate::WithBody;
+use ureq::{Agent, RequestBuilder};
 
 use crate::files::Project;
 use crate::text::to_line;
@@ -102,28 +103,54 @@ impl Client {
         address
     }
 
-    /// Sends the files as a form, which takes no space for escaping, and leaves no report behind.
+    /// Checks the files, and leaves no report behind.
     pub fn analyze(&self, project: &Project) -> Result<Value, RequestError> {
-        let (boundary, body) = to_form(project);
-        let scopes = project.private_scopes.join(",");
-        let mut request = self
-            .agent
-            .post(format!("{}/ci/analyze/raw", self.base_url))
-            .query("manager", &project.manager)
-            .query("storeReport", "false");
-        if !scopes.is_empty() {
-            request = request.query("privateScopes", &scopes);
-        }
-        read_answer(
-            request
-                .header("Accept", "application/json")
-                .header(
-                    "Content-Type",
-                    format!("multipart/form-data; boundary={boundary}"),
-                )
-                .send(&body[..]),
-        )
+        let request = self.agent.post(self.to_address("/ci/analyze/raw", &[]));
+        send_files(request.query("storeReport", "false"), project)
     }
+
+    /// Checks the files, and saves the report in a project, for the person whose access token this is.
+    pub fn save(
+        &self,
+        project: &Project,
+        target: &SaveTarget,
+        access_token: &str,
+    ) -> Result<Value, RequestError> {
+        let path = format!("/mcp/teams/v1/projects/{}/scans", target.project);
+        let request = self
+            .agent
+            .post(self.to_address(&path, &[]))
+            .header("Authorization", format!("Bearer {access_token}"))
+            .query("isBeforeMerge", target.is_before_merge.to_string());
+        send_files(request, project)
+    }
+}
+
+/// Where a scan is saved.
+#[derive(Debug)]
+pub struct SaveTarget {
+    /// Such as `acme/web`.
+    pub project: String,
+    pub is_before_merge: bool,
+}
+
+/// As a form, which takes no space for escaping.
+fn send_files(request: RequestBuilder<WithBody>, project: &Project) -> Result<Value, RequestError> {
+    let (boundary, body) = to_form(project);
+    let scopes = project.private_scopes.join(",");
+    let mut request = request.query("manager", &project.manager);
+    if !scopes.is_empty() {
+        request = request.query("privateScopes", &scopes);
+    }
+    read_answer(
+        request
+            .header("Accept", "application/json")
+            .header(
+                "Content-Type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .send(&body[..]),
+    )
 }
 
 fn to_query(fields: &[(&str, &str)]) -> String {

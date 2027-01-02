@@ -79,19 +79,29 @@ private in npm, Composer or PyPI.
 
 ## Use the projects of your team
 
-These commands need version 0.4.0, and a [login](https://www.package-scanner.dev) with GitHub. `scan` and `check`
-work without one.
+These commands need version 0.4.0, and a login with the GitHub account that you use on
+[PackageScanner](https://www.package-scanner.dev/teams). `scan` without `--save`, and `check`, work without one.
 
 ```bash
-pkscan login
+pkscan login --allow-save
 pkscan projects
+pkscan init acme/web
+pkscan scan --save
 pkscan status
 ```
 
-`login` opens your browser, where you allow `pkscan` to read the scans of your teams. `status` shows the latest
-saved scan of the project that `.package-scanner.json` names (`{"project": "team-id/project-id"}`), in this
-directory or above, or of one that you name, such as `pkscan status acme/web`. It takes `--fail-on`, `--allow-incomplete` and
-`--json` as `scan` does, and ends with 2 when nothing is saved yet. `projects` lists the projects of your teams.
+`login` opens your browser, where you allow `pkscan` to read the scans of your teams, and with `--allow-save` to
+save new ones. `projects` lists the projects of your teams, and `init` writes the one you name into
+`.package-scanner.json` in this directory: `{"project": "acme/web"}`. Commit that file. It holds no secret.
+
+`scan --save` shows which project it saves to and as whom, and then sends the files. It counts as a scan of changes that were not merged
+yet, and leaves the latest result of the project as it is. Add `--main` when you scan the main branch. In a monorepo, each
+app has a file of its own: one that is only in a directory above is not followed, and `--project acme/web` names
+the project instead. When a scan was done and could not be saved, its result is shown, and the command does not end with 0.
+
+`status` shows the latest
+saved scan of the main branch for the project that `.package-scanner.json` names, in this directory or above, or of one that you name, such as `pkscan status acme/web`. It takes `--fail-on`, `--allow-incomplete` and
+`--json` as `scan` does, and ends with 2 when nothing is saved yet.
 
 | Command                     | What it does                                                                    |
 | --------------------------- | ------------------------------------------------------------------------------- |
@@ -156,6 +166,9 @@ is all there is. `scan` gives:
 | `skippedFiles`  | Files that were found and not scanned, each with `path` and `reason`      |
 | `report`        | The answer of the service as it is, with the packages that have a finding |
 
+With `--save`, there is also `save`, with `isSaved`, `project`, `scan` (its address and time), `refusal` (the `code` and `message` when it
+could not be saved) and `changes` since the scan before.
+
 The `verdict` comes from the service, which knows nothing of `skippedFiles`, and counts packages in a private scope
 as not checked. So `clear` is a pass only when `isComplete` is `true`.
 
@@ -177,7 +190,8 @@ it. `--json` gives the answer of the service as it is: treat the text in it as d
   `requirements-dev.txt`. Others, such as `.npmrc` and `.env`, are refused, and so is a link
   to one of them.
 - User names, passwords and queries are taken out of the addresses in `package.json` and the lockfiles.
-- The service keeps no report of a scan. There is no telemetry.
+- The service keeps no report of a scan, unless you save it with `--save`. Then the report, with the names and
+  versions of all packages, private ones included, is kept in the project, where your team and the agents that it allows can read it. There is no telemetry.
 - The files go over HTTPS to `www.package-scanner.dev` alone, and no redirect is followed.
 - All files together can have 4.5 MB.
 - The login goes to `www.package-scanner.dev` alone, and only with the commands that need it. `scan` and `check` do

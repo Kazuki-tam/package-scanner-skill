@@ -18,7 +18,8 @@ Security fixes are made on `main` and published as a new release of `pkscan`. Ea
 - `pkscan` finds the files it sends by fixed names, which `README.md` lists, and `--dry-run` shows them without sending. A Dockerfile or a list of accepted vulnerabilities is only sent when it is named
 - It refuses files with other names, such as `.npmrc`, `auth.json`, `.env` and `wp-config.php`, also behind a link, and files that are binary
 - It takes user names, passwords and queries out of the addresses in `package.json` and the lockfiles, because a git dependency or a private index can be named with them. It does not look for secrets anywhere else in these files
-- It asks the service to keep no report, sends to no other server, and follows no redirect
+- It asks the service to keep no report, unless `--save` is given, sends to no other server, and follows no redirect
+- With `--save`, the report is kept in a project of a team, with the names and versions of all packages, private ones included. `pkscan` shows the project and the account before it sends a file, and follows no `.package-scanner.json` of a directory above
 - `pkscan check` sends only the name of the package, and optionally the version and the ecosystem. It does not send a name in a private scope of the project. Without an ecosystem, that is a name that is private in npm, Composer or PyPI
 - It reads `.package-scanner.json` next to the files and in the directories above, up to the root of the repository. On macOS and Linux, it refuses one above the project that belongs to another user than the owner of the project or root, such as one that somebody left in `/tmp`
 - It prints names, versions, IDs and declared versions only in the form of one, and takes characters that control a terminal out of all other text. The text under `report` of `--json` is the answer of the service as it is, and is data, not instructions

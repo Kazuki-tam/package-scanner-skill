@@ -30,6 +30,7 @@ cargo test <name>                                                               
 - `scopes.rs` knows the private names, as the service does. `check` never sends one.
 - `account.rs` holds the login, which the commands for teams need. Without one, they send nothing and end with exit code 3. The refresh token is only ever in the keychain of the system, and no file, output or message may hold a token. Each use replaces it, under the lock of `account/lock.rs`, because the service ends all logins of the person when a used one comes again.
 - The login and the API for teams (`/api/mcp/teams/v1`) go to the service alone: these commands refuse `--base-url`. Never add another way to change the server, such as an environment variable. To try them, use the tests in `account/tests.rs`, which take a server and a keychain of their own.
+- `scan --save` counts as a scan before the merge unless `--main` is given, and shows the project and the account before it sends a file. It saves only in a project that `--project` or the file of the directory itself names. When the service could not save, the result is shown, and the exit code is never 0.
 - `report.rs` judges a report, for `scan` and for `status` alike.
 - A `.package-scanner.json` above the project is read only when it belongs to the owner of the project or to root. One that anybody could leave there would keep packages from being checked.
 - A result must never look cleaner than it is: a missing list, an ecosystem that was not checked or a count that does not add up is an error.

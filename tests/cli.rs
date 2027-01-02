@@ -118,7 +118,7 @@ fn sends_what_it_finds_without_credentials() {
     assert!(
         request
             .line
-            .starts_with("POST /api/ci/analyze/raw?manager=npm&storeReport=false&privateScopes=")
+            .starts_with("POST /api/ci/analyze/raw?storeReport=false&manager=npm&privateScopes=")
     );
     assert!(request.line.contains("acme"));
     assert!(!request.body.contains("secret"));
@@ -997,6 +997,7 @@ fn keeps_the_login_from_another_server() {
         vec!["whoami"],
         vec!["projects"],
         vec!["status", "acme/web"],
+        vec!["init", "acme/web"],
     ] {
         let output = run(&folder.0, NOWHERE, &arguments);
         assert_eq!(output.status.code(), Some(2), "{arguments:?}");
@@ -1005,7 +1006,7 @@ fn keeps_the_login_from_another_server() {
         );
     }
     let output = run(&folder.0, NOWHERE, &["status", "acme"]);
-    assert!(stderr(&output).contains("must look like team-id/project-id"));
+    assert!(stderr(&output).contains("it must look like team-id/project-id"));
     let output = run(&folder.0, NOWHERE, &["status"]);
     assert!(stderr(&output).contains("No .package-scanner.json here names a project"));
 }
@@ -1015,13 +1016,15 @@ fn keeps_the_login_from_another_server() {
 #[cfg(target_os = "linux")]
 #[test]
 fn needs_a_keychain_for_the_login() {
-    let folder = Folder::new(&[]);
+    let folder = Folder::new(&[LOCKFILE]);
     for (arguments, code) in [
         (vec!["login"], 2),
         (vec!["logout"], 2),
         (vec!["whoami"], 3),
         (vec!["projects", "--json"], 3),
         (vec!["status", "acme/web"], 3),
+        (vec!["init", "acme/web"], 3),
+        (vec!["scan", "--save", "--project", "acme/web"], 3),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_pkscan"))
             .args(&arguments)
@@ -1034,4 +1037,54 @@ fn needs_a_keychain_for_the_login() {
         assert!(output.stdout.is_empty());
         assert!(stderr(&output).contains("in the keychain of the system, which could not be used"));
     }
+}
+
+#[test]
+fn saves_only_in_a_project_that_is_named_for_the_directory() {
+    let folder = Folder::new(&[
+        (".package-scanner.json", r#"{"project":"acme/web"}"#),
+        LOCKFILE,
+        ("app/package-lock.json", "{}"),
+    ]);
+    let run = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_pkscan"))
+            .args(arguments)
+            .current_dir(&folder.0)
+            .output()
+            .unwrap()
+    };
+    let output = run(&["scan", "--save", "--dry-run"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(
+        stdout(&output)
+            .contains("The scan would be saved in acme/web, as changes that are not merged yet")
+    );
+    let output = run(&[
+        "scan",
+        "--save",
+        "--main",
+        "--dry-run",
+        "--lockfile",
+        "package-lock.json",
+    ]);
+    assert!(stdout(&output).contains("acme/web, as the state of the main branch"));
+
+    // In a monorepo, the file above can belong to another app.
+    let output = run(&["scan", "app", "--save", "--dry-run"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("add --project acme/web"));
+    let output = run(&[
+        "scan",
+        "app",
+        "--save",
+        "--dry-run",
+        "--project",
+        "acme/app",
+    ]);
+    assert!(stdout(&output).contains("saved in acme/app"));
+
+    fs::remove_file(folder.0.join(".package-scanner.json")).unwrap();
+    let output = run(&["scan", "--save", "--dry-run"]);
+    assert!(stderr(&output).contains("Run `pkscan init team-id/project-id` there"));
+    assert_eq!(run(&["scan", "--main"]).status.code(), Some(2));
 }

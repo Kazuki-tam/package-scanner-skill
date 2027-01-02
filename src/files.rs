@@ -698,7 +698,7 @@ fn join(directory: &Path, name: &str) -> PathBuf {
     }
 }
 
-fn parent(path: &Path) -> &Path {
+pub fn parent(path: &Path) -> &Path {
     match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),

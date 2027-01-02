@@ -43,6 +43,36 @@ pub fn read_project(directory: &Path) -> Result<Option<String>, String> {
     Ok(None)
 }
 
+/// The project that the file of this directory itself names.
+pub fn read_own_project(directory: &Path) -> Result<Option<String>, String> {
+    let path = directory.join(NAME);
+    if !is_there(&path) {
+        return Ok(None);
+    }
+    ProjectFile::read(path)?.project()
+}
+
+/// Writes the project into the file of this directory, and keeps what else is in there. Never
+/// replaces another project, whose scans would go elsewhere without a word.
+pub fn write_project(directory: &Path, project: &str) -> Result<(), String> {
+    let path = directory.join(NAME);
+    let mut fields = Map::new();
+    if is_there(&path) {
+        let file = ProjectFile::read(path.clone())?;
+        if let Some(named) = file.project()?
+            && named != project
+        {
+            return Err(file.fail(&format!(
+                "the file names the project {named}. Change it there, if that is what you want"
+            )));
+        }
+        fields = file.fields;
+    }
+    fields.insert("project".to_owned(), project.into());
+    fs::write(&path, format!("{:#}\n", Value::Object(fields)))
+        .map_err(|error| format!("Could not write {}: {error}", path.display()))
+}
+
 /// The files in this directory and in those above, up to the repository. The nearest comes first.
 fn read_files(directory: &Path) -> Result<Vec<ProjectFile>, String> {
     let project = fs::canonicalize(directory)

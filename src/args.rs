@@ -5,6 +5,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use crate::Outcome;
 use crate::findings::Finding;
+use crate::project_file::is_project;
 use crate::request::{Client, DEFAULT_BASE_URL};
 
 /// Check dependencies for known malware and vulnerabilities with PackageScanner
@@ -33,6 +34,8 @@ pub enum Command {
     Status(StatusOptions),
     /// List the projects of your teams. Needs a login
     Projects(ProjectsOptions),
+    /// Name the project of your team in .package-scanner.json, for `scan --save` and `status`
+    Init(InitOptions),
     /// Log in to PackageScanner with your browser, to use the projects of your teams
     Login(LoginOptions),
     /// End the login on this computer
@@ -91,6 +94,15 @@ pub struct ScanOptions {
     /// The list of vulnerabilities that a person accepted
     #[arg(long, value_name = "FILE")]
     pub accepted_vulnerabilities: Option<PathBuf>,
+    /// Save the scan in the project of your team that .package-scanner.json names. Needs a login
+    #[arg(long)]
+    pub save: bool,
+    /// Save it in this project, such as acme/web
+    #[arg(long, value_name = "TEAM/PROJECT", requires = "save", value_parser = parse_project)]
+    pub project: Option<String>,
+    /// Save it as the state of the main branch. Without it, it counts as one of changes that were not merged yet
+    #[arg(long, requires = "save")]
+    pub main: bool,
     /// List the files that would be sent, and send nothing
     #[arg(long, conflicts_with = "json")]
     pub dry_run: bool,
@@ -113,10 +125,17 @@ pub struct CheckOptions {
 #[derive(Args)]
 pub struct StatusOptions {
     /// Such as acme/web. Without it, the one that .package-scanner.json names
-    #[arg(value_name = "TEAM/PROJECT")]
+    #[arg(value_name = "TEAM/PROJECT", value_parser = parse_project)]
     pub project: Option<String>,
     #[command(flatten)]
     pub result: ResultOptions,
+}
+
+#[derive(Args)]
+pub struct InitOptions {
+    /// Such as acme/web. `pkscan projects` lists them
+    #[arg(value_name = "TEAM/PROJECT", value_parser = parse_project)]
+    pub project: String,
 }
 
 #[derive(Args)]
@@ -165,6 +184,14 @@ pub struct Connection {
     /// Send the files to another server. Use HTTPS, or HTTP on localhost
     #[arg(long, global = true, default_value = DEFAULT_BASE_URL, value_name = "URL", hide = true)]
     base_url: String,
+}
+
+fn parse_project(value: &str) -> Result<String, String> {
+    if is_project(value) {
+        Ok(value.to_owned())
+    } else {
+        Err("it must look like team-id/project-id".to_owned())
+    }
 }
 
 impl ResultOptions {

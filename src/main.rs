@@ -8,12 +8,13 @@ mod files;
 mod findings;
 mod output;
 mod project_file;
+mod projects;
 mod report;
 mod request;
+mod save;
 mod scan;
 mod scopes;
 mod skill;
-mod status;
 mod text;
 
 #[cfg(test)]
@@ -83,8 +84,9 @@ fn run(arguments: &Arguments) -> Result<Outcome, Failure> {
     Ok(match &arguments.command {
         Command::Scan(options) => scan::run(options, connection)?,
         Command::Check(options) => check::run(options, connection)?,
-        Command::Status(options) => status::run(options, connection)?,
-        Command::Projects(options) => status::list_projects(options, connection)?,
+        Command::Status(options) => projects::show_status(options, connection)?,
+        Command::Projects(options) => projects::show_all(options, connection)?,
+        Command::Init(options) => projects::init(options, connection)?,
         Command::Login(options) => account::log_in(options, connection)?,
         Command::Logout => account::log_out(connection)?,
         Command::Whoami(options) => account::show(options, connection)?,
