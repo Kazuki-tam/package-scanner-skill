@@ -167,12 +167,45 @@ fn create_finding(severity: Severity, entries: &[&Value], action: Option<&Value>
         next_step: match (severity, action) {
             (Severity::Malware, action) => Some(describe_malware_step(action)),
             (_, Some(action)) => Some(describe_vulnerability_step(action)),
-            (_, None) => entries.iter().find_map(|entry| {
-                token(&entry["fixedVersion"]).map(|version| format!("use {version} or later"))
-            }),
+            (_, None) => Some(describe_fixes(entries)),
         },
         sources,
     }
+}
+
+/// For a single package, which the service gives no next step for. Each advisory names its own fix, so
+/// one of them alone would leave the others open.
+fn describe_fixes(entries: &[&Value]) -> String {
+    let collect = |name: &str| {
+        let mut versions: Vec<&str> = Vec::new();
+        for version in entries.iter().filter_map(|entry| token(&entry[name])) {
+            if !versions.contains(&version) {
+                versions.push(version);
+            }
+        }
+        versions
+    };
+    let fixes = collect("fixedVersion");
+    let malicious = collect("maliciousFix");
+    let mut step = match fixes.as_slice() {
+        [] => "no fix is known, so a person has to decide".to_owned(),
+        [fix] => format!("use {fix} or later"),
+        fixes => format!(
+            "use a release with every fix. They came in {}",
+            fixes.join(", ")
+        ),
+    };
+    let is_partly_fixed = !fixes.is_empty()
+        && entries
+            .iter()
+            .any(|entry| token(&entry["fixedVersion"]).is_none());
+    if is_partly_fixed {
+        step += ". No fix is known for some of them";
+    }
+    if !malicious.is_empty() {
+        step += &format!(". Never install {}, which is malware", join(&malicious));
+    }
+    step
 }
 
 fn is_malware(entry: &Value) -> bool {
@@ -467,6 +500,25 @@ mod tests {
             "GHSA-1, GHSA-2\n         brought in by parent\n         Next: update to 1.2.0, together with parent to 4.0.0"
         ));
         assert!(!output.contains("fine"));
+    }
+
+    #[test]
+    fn names_every_fix_of_a_single_package() {
+        let describe = |fixes: &[&str]| {
+            let vulnerabilities: Vec<_> = fixes
+                .iter()
+                .map(|fix| json!({"packageName": "old", "version": "1.0.0", "fixedVersion": fix}))
+                .collect();
+            let lists = Lists {
+                malware: &[],
+                vulnerabilities: &vulnerabilities,
+            };
+            format_findings(&list_findings(&lists, &json!(null)))
+        };
+        assert!(describe(&["1.2.0", "1.2.0"]).contains("Next: use 1.2.0 or later\n"));
+        assert!(describe(&["1.2.0", "1.3.0"]).contains("They came in 1.2.0, 1.3.0\n"));
+        assert!(describe(&["1.2.0", ""]).contains("No fix is known for some of them"));
+        assert!(describe(&[""]).contains("no fix is known, so a person"));
     }
 
     #[test]
