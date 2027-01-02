@@ -22,8 +22,9 @@ pub fn show_status(options: &StatusOptions, connection: &Connection) -> Result<O
         Some(project) => project.clone(),
         None => require_project(here)?,
     };
-    // Those of this directory say nothing about another project.
-    let private_scopes = if read_own_project(here)?.as_ref() == Some(&project) {
+    // Those of this directory say nothing about another project, and neither does a broken file.
+    let own_project = read_own_project(here).ok().flatten();
+    let private_scopes = if own_project.as_ref() == Some(&project) {
         read_private_scopes([here])?
     } else {
         Vec::new()
@@ -324,6 +325,18 @@ mod tests {
                 .unwrap_err()
                 .contains("must look like")
         );
+
+        // What somebody else put there must not lead to a file outside.
+        #[cfg(unix)]
+        {
+            let outside = folder.join("settings.json");
+            std::fs::write(&outside, "{}").unwrap();
+            std::fs::remove_file(&file).unwrap();
+            std::os::unix::fs::symlink(&outside, &file).unwrap();
+            let error = write_project(&folder, "acme/web").unwrap_err();
+            assert!(error.contains("which is a link"));
+            assert_eq!(std::fs::read_to_string(&outside).unwrap(), "{}");
+        }
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

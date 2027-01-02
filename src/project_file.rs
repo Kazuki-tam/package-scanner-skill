@@ -75,7 +75,7 @@ pub fn write_project(directory: &Path, project: &str) -> Result<(), String> {
         // A link of a project that comes from somebody else can lead to any file.
         if !fs::symlink_metadata(&path).is_ok_and(|file| file.is_file()) {
             return Err(format!(
-                "Refusing to write to {}, which is a link",
+                "Refusing to write to {}, which is a link or no file",
                 path.display()
             ));
         }

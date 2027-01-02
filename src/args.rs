@@ -100,7 +100,8 @@ pub struct ScanOptions {
     /// Save it in this project, such as acme/web
     #[arg(long, value_name = "TEAM/PROJECT", requires = "save", value_parser = parse_project)]
     pub project: Option<String>,
-    /// Save it as the state of the main branch. Without it, it counts as one of changes that were not merged yet
+    /// Save it as the state of the main branch. Without it, it counts as one of changes that were not merged yet.
+    /// Refused when something found here cannot be scanned, unless --allow-incomplete is given
     #[arg(long, requires = "save")]
     pub main: bool,
     /// List the files that would be sent, and send nothing

@@ -36,12 +36,16 @@ pub enum RequestError {
         code: String,
         message: String,
     },
+    TimedOut,
     Failed(String),
 }
 
 impl std::fmt::Display for RequestError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            RequestError::TimedOut => {
+                formatter.write_str("The request timed out. Try again, or raise --timeout.")
+            }
             RequestError::Refused { message, .. } | RequestError::Failed(message) => {
                 formatter.write_str(message)
             }
@@ -198,9 +202,7 @@ fn to_form(project: &Project) -> (String, Vec<u8>) {
 fn read_answer(result: Result<Response<ureq::Body>, ureq::Error>) -> Result<Value, RequestError> {
     let fail = |error: ureq::Error| {
         RequestError::Failed(match error {
-            ureq::Error::Timeout(_) => {
-                "The request timed out. Try again, or raise --timeout.".to_owned()
-            }
+            ureq::Error::Timeout(_) => return RequestError::TimedOut,
             ureq::Error::BodyExceedsLimit(_) => {
                 "The answer is larger than the limit of 64 MB".to_owned()
             }

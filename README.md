@@ -98,7 +98,7 @@ save new ones. `projects` lists the projects of your teams, and `init` writes th
 yet, and leaves the latest result of the project as it is. Add `--main` when you scan the main branch. In a monorepo, each
 app has a file of its own: one that is only in a directory above is not followed, and `--project acme/web` names
 the project instead. The project keeps no trace of files that were found and not scanned, so `--main` refuses to go on with
-such a gap, unless you add `--allow-incomplete`. When a scan was done and could not be saved, its result is shown, and the command does not end with 0.
+such a gap, also with `--dry-run`, unless you add `--allow-incomplete`. When a scan was done and could not be saved, its result is shown, and the command does not end with 0.
 
 `status` shows the latest
 saved scan of the main branch for the project that `.package-scanner.json` in this directory names, or of one that you name, such as `pkscan status acme/web`. It takes `--fail-on`, `--allow-incomplete` and

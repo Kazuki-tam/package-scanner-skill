@@ -179,6 +179,11 @@ pub struct Project {
 }
 
 impl Project {
+    /// Whether a requirements.txt is there that nobody named.
+    pub fn has_guessed(&self) -> bool {
+        self.files.iter().any(|file| file.is_guessed)
+    }
+
     /// Takes out the requirements.txt that nobody named, and returns its path. Returns nothing when
     /// there is none, or no other file to scan.
     pub fn drop_guessed(&mut self) -> Option<PathBuf> {

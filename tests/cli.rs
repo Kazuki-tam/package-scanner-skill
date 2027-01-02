@@ -1017,14 +1017,17 @@ fn keeps_the_login_from_another_server() {
 #[test]
 fn needs_a_keychain_for_the_login() {
     let folder = Folder::new(&[LOCKFILE]);
-    for (arguments, code) in [
-        (vec!["login"], 2),
-        (vec!["logout"], 2),
-        (vec!["whoami"], 3),
-        (vec!["projects", "--json"], 3),
-        (vec!["status", "acme/web"], 3),
-        (vec!["init", "acme/web"], 3),
-        (vec!["scan", "--save", "--project", "acme/web"], 3),
+    // Says nothing about a project that is named in the command.
+    let broken = Folder::new(&[(".package-scanner.json", "{")]);
+    for (folder, arguments, code) in [
+        (&folder, vec!["login"], 2),
+        (&folder, vec!["logout"], 2),
+        (&folder, vec!["whoami"], 3),
+        (&folder, vec!["projects", "--json"], 3),
+        (&folder, vec!["status", "acme/web"], 3),
+        (&broken, vec!["status", "acme/web"], 3),
+        (&folder, vec!["init", "acme/web"], 3),
+        (&folder, vec!["scan", "--save", "--project", "acme/web"], 3),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_pkscan"))
             .args(&arguments)
@@ -1068,6 +1071,14 @@ fn saves_only_in_a_project_that_is_named_for_the_directory() {
         "package-lock.json",
     ]);
     assert!(stdout(&output).contains("acme/web, as the state of the main branch"));
+
+    // The dry run says so as well when the scan would be refused.
+    fs::write(folder.0.join("yarn.lock"), "").unwrap();
+    let output = run(&["scan", "--save", "--main", "--dry-run"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(stderr(&output).contains("--allow-incomplete"));
+    fs::remove_file(folder.0.join("yarn.lock")).unwrap();
 
     // In a monorepo, the file above can belong to another app.
     let output = run(&["scan", "app", "--save", "--dry-run"]);

@@ -280,14 +280,23 @@ fn renews_the_login_each_time() {
 /// An answer that got lost is only given again for 30 seconds.
 #[test]
 fn asks_again_at_once_when_an_answer_is_lost() {
-    let (url, requests) = serve(vec![(504, Value::Null), (200, tokens(2))]);
-    let client = connect(&url);
-    let keychain = Memory::with("refresh-1");
-    create_login(&client, &keychain).resume().unwrap();
-    assert_eq!(keychain.secret().unwrap(), "refresh-2");
-    for _ in 0..2 {
-        let body = requests.recv().unwrap().body;
-        assert_eq!(field(&body, "refresh_token"), "refresh-1");
+    let lost = (504, Value::Null);
+    // The request whose answer got lost can still hold the token.
+    let in_use = (400, json!({"error": "invalid_grant"}));
+    for answers in [
+        vec![lost.clone(), (200, tokens(2))],
+        vec![lost, in_use, (200, tokens(2))],
+    ] {
+        let count = answers.len();
+        let (url, requests) = serve(answers);
+        let client = connect(&url);
+        let keychain = Memory::with("refresh-1");
+        create_login(&client, &keychain).resume().unwrap();
+        assert_eq!(keychain.secret().unwrap(), "refresh-2");
+        for _ in 0..count {
+            let body = requests.recv().unwrap().body;
+            assert_eq!(field(&body, "refresh_token"), "refresh-1");
+        }
     }
 }
 

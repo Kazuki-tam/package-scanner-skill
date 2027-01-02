@@ -29,6 +29,9 @@ pub fn run(options: &ScanOptions, connection: &Connection) -> Result<Outcome, Fa
         warn_skipped(skipped);
     }
     let target = options.save.then(|| find_target(options)).transpose()?;
+    if let Some(target) = &target {
+        refuse_gaps(target, &project)?;
+    }
     let client = match target {
         Some(_) => connection.open_for_teams()?,
         None => connection.open()?,
@@ -40,7 +43,6 @@ pub fn run(options: &ScanOptions, connection: &Connection) -> Result<Outcome, Fa
     let way = match target {
         Some(target) => {
             let session = Session::open(&client)?;
-            refuse_gaps(&target, &project)?;
             prepare_save(&session, &target)?;
             Way::Save(session, target)
         }
@@ -67,7 +69,7 @@ impl Way<'_> {
                 let save = |project: &Project| session.save(project, target);
                 let answer = if target.must_be_complete {
                     save(project).map_err(|error| match error {
-                        error if is_python_refused(&error) => {
+                        error if is_python_refused(&error) && project.has_guessed() => {
                             Failure::Other(format!("{error}. {HOW_TO_GO_ON}"))
                         }
                         error => account::to_failure(error),
@@ -387,7 +389,9 @@ mod tests {
         )]);
         let client = connect(&url);
         let way = Way::Save(Session::for_tests(&client), target(false));
-        let failure = scan(&options(&["--main"]), collect(), &way);
+        let mut project = collect();
+        project.files[0].is_guessed = true;
+        let failure = scan(&options(&["--main"]), project, &way);
         assert!(matches!(failure, Err(Failure::Other(it)) if it.contains("--allow-incomplete")));
         assert_eq!(requests.iter().count(), 1);
     }

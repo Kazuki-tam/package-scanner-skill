@@ -10,6 +10,7 @@ mod keychain;
 mod lock;
 
 use std::path::PathBuf;
+use std::thread::sleep;
 use std::time::Duration;
 
 use aws_lc_rs::digest::{SHA256, digest};
@@ -36,6 +37,10 @@ const TIME_TO_ALLOW: Duration = Duration::from_secs(5 * 60);
 /// The service gives an answer again that got lost, but only within 30 seconds. After that, it takes
 /// the refresh token for stolen. So a lost answer has to be noticed soon, and asked for once more.
 const TIME_TO_RENEW: Duration = Duration::from_secs(10);
+
+/// The service marks a token as used shortly before it can give the answer again. A request in
+/// between is refused, as if the login had ended.
+const TIME_TO_SETTLE: Duration = Duration::from_millis(if cfg!(test) { 10 } else { 1500 });
 
 const LOGIN_NEEDED: &str = "You are not logged in. Run `pkscan login` first.";
 
@@ -240,6 +245,11 @@ impl<'a> Login<'a> {
             Err(RequestError::Refused { code, .. }) if code == "invalid_client" => {
                 return Err(has_ended());
             }
+            Err(RequestError::TimedOut) => {
+                return Err(Failure::Other(
+                    "The service took too long to renew your login. Try again later.".to_owned(),
+                ));
+            }
             Err(error) => return Err(Failure::Other(error.to_string())),
         };
         self.keep(&tokens.refresh)?;
@@ -259,8 +269,22 @@ impl<'a> Login<'a> {
                 Some(TIME_TO_RENEW),
             )
         };
+        let request_again = || {
+            sleep(TIME_TO_SETTLE);
+            request()
+        };
         match request() {
-            Err(RequestError::Failed(_) | RequestError::Refused { status: 500.., .. }) => request(),
+            Err(
+                RequestError::TimedOut
+                | RequestError::Failed(_)
+                | RequestError::Refused { status: 500.., .. },
+            ) => match request_again() {
+                // The first request can still be on its way through the service.
+                Err(RequestError::Refused { code, .. }) if code == "invalid_grant" => {
+                    request_again()
+                }
+                result => result,
+            },
             result => result,
         }
     }
