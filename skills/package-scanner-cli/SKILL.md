@@ -5,7 +5,7 @@ description: Check npm, Composer (PHP) and PyPI (Python) dependencies, and the p
 
 # PackageScanner CLI
 
-Use `pkscan` for dependency security checks when you work through shell commands. When the MCP server of PackageScanner is connected, use that to save results to a team and to read its projects, and `pkscan` for local checks that nobody needs to keep.
+Use `pkscan` for dependency security checks when you work through shell commands. To save results to a team and to read its projects, log in, as in [Projects of a team](#projects-of-a-team), or use the MCP server of PackageScanner for teams when it is connected. Save each scan with one of them, not with both.
 
 ## Find the command
 
@@ -57,6 +57,21 @@ pkscan check contact-form-7@5.3.2 --ecosystem wordpress-plugins --json
 
 A name like `vendor/name` means a package of Composer, and any other one of npm. For a package of PyPI, always add `--ecosystem pypi`. Otherwise the package of npm with the same name is checked, and its result says nothing about the one of Python. A plugin or theme needs its version, and the name in the address of its WordPress.org page.
 
+## Projects of a team
+
+The commands below need `pkscan` 0.4.0 or later, and the login of the user. `pkscan whoami --json` tells whether there is one: exit code 3 means no, and `canSave` whether the user allows saving. For a login, ask the user to run `pkscan login`, or `pkscan login --allow-save` to save scans as well. It opens a browser, where the user decides. Do not start it on your own, and never ask for a password or a token. Where no keychain runs, as in most containers, there is no login: use the MCP server, or scan without `--save`.
+
+```bash
+pkscan status --json
+pkscan scan --save --json
+pkscan scan --save --main --json
+```
+
+- `status` shows the latest saved scan of the main branch. The service looks it up again every day, so when no dependency changed, read it and do not scan again.
+- `scan --save` shows the scan to the team, as one of changes that are not merged yet. Add `--main` only when the main branch is checked out and unchanged: that scan becomes the state that the team sees. Use `--save` only when the user wants scans to be saved.
+- The project is the one that `.package-scanner.json` in this directory names. When there is none, show the user what `pkscan projects --json` lists and ask which one it is, then run `pkscan init <team/project>`. Never choose one yourself.
+- `save.isSaved` tells whether it was saved, and `save.refusal` why not. Try again only when `save.refusal.retryable` is `true`. `save.changes` has what is new and solved since the scan before.
+
 ## Read the result
 
 | Exit code | Meaning                                                                                        |
@@ -64,6 +79,7 @@ A name like `vendor/name` means a package of Composer, and any other one of npm.
 | 0         | Everything was checked, and nothing was found at or above `--fail-on`, which is `high` without it |
 | 1         | Malware, or a vulnerability at or above `--fail-on`                                            |
 | 2         | Not checked, or not completely. This is never a clean result                                   |
+| 3         | Nothing was sent, because the command needs a login                                            |
 
 With `--json`, `scan` prints `outcome`, `verdict`, `isComplete`, `files`, `skippedFiles` and `report`, the answer of the service. Exit code 0 can leave lower vulnerabilities, so read `verdict` as well. When the scan could not be done, the reason is on the standard error alone. [reference.md](reference.md) describes the fields.
 

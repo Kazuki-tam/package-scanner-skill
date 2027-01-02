@@ -429,7 +429,7 @@ dependencies = [
 
 [[package]]
 name = "package-scanner-cli"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anstream",
  "aws-lc-rs",
