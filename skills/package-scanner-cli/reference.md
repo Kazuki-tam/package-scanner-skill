@@ -189,6 +189,19 @@ When a source does not respond, the service still answers with the results it ha
 
 For a single package, `status` is `ok`, `lookup-failed` (try again later) or `version-unresolved` (pass an exact version). `isNameUnconfirmed: true` means that no vulnerability was ever recorded under the name of a WordPress plugin or theme, so check the spelling.
 
+## Saved scans
+
+`pkscan scan --save --json` adds `save`:
+
+- `isSaved`, and `project`, such as `acme/web`
+- `scan`: the saved scan with its `url`, or `null`
+- `refusal`: why it was not saved, with `code`, `message` and `retryable`, or `null`. The exit code is then never 0, and `report` still has the result
+- `changes`: `appeared` and `resolved` since the scan before, or `null` when there is none to compare with
+
+`pkscan status --json` prints the latest saved scan of the main branch in `scan`, with its `report` and `changes`, and ends like `scan`. `scan` is `null` when nothing is saved yet, and the command ends with 2. `scansBeforeMerge` lists those of changes that were not merged yet.
+
+`pkscan projects --json` lists `teams` and `projects`, with `canSave` for each project. `pkscan whoami --json` prints the `account`, and what the user allows in `canRead` and `canSave`.
+
 ## Install size
 
 For npm packages only. The service asks the public npm registry for the size of every package by name, private ones included, so run it only when the user asks about size.
