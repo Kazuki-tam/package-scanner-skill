@@ -27,7 +27,7 @@ const EXIT_CODES: &str = "Exit codes:
 #[derive(Subcommand)]
 pub enum Command {
     /// Scan the lockfiles of a project
-    Scan(ScanOptions),
+    Scan(Box<ScanOptions>),
     /// Check one package, before you install it
     Check(CheckOptions),
     /// Show the latest saved scan of a project of your team. Needs a login
