@@ -196,9 +196,10 @@ fn hashes_the_verifier_as_the_standard_says() {
     assert_ne!(create_secret().unwrap(), create_secret().unwrap());
 }
 
+/// Ending a login whose token was used already would end the new one too, on all computers.
 #[test]
-fn ends_the_login_before_when_it_is_replaced() {
-    let (url, requests) = serve(vec![(200, tokens(2)), (200, Value::Null), (200, account())]);
+fn replaces_a_login_without_ending_it_at_the_service() {
+    let (url, requests) = serve(vec![(200, tokens(2)), (200, account())]);
     let client = connect(&url);
     let keychain = Memory::with("refresh-1");
     let asked = RefCell::new(String::new());
@@ -219,10 +220,9 @@ fn ends_the_login_before_when_it_is_replaced() {
 
     assert_eq!(asked.into_inner(), "scans:read scans:write offline_access");
     assert_eq!(keychain.secret().unwrap(), "refresh-2");
-    requests.recv().unwrap();
-    let request = requests.recv().unwrap();
-    assert!(request.line.starts_with("POST /api/auth/oauth2/revoke "));
-    assert_eq!(field(&request.body, "token"), "refresh-1");
+    let lines: Vec<_> = requests.iter().map(|request| request.line).collect();
+    assert_eq!(lines.len(), 2);
+    assert!(!lines.iter().any(|line| line.contains("revoke")));
 }
 
 #[test]
@@ -277,6 +277,20 @@ fn renews_the_login_each_time() {
     assert_eq!(field(&body, "refresh_token"), "refresh-1");
 }
 
+/// An answer that got lost is only given again for 30 seconds.
+#[test]
+fn asks_again_at_once_when_an_answer_is_lost() {
+    let (url, requests) = serve(vec![(504, Value::Null), (200, tokens(2))]);
+    let client = connect(&url);
+    let keychain = Memory::with("refresh-1");
+    create_login(&client, &keychain).resume().unwrap();
+    assert_eq!(keychain.secret().unwrap(), "refresh-2");
+    for _ in 0..2 {
+        let body = requests.recv().unwrap().body;
+        assert_eq!(field(&body, "refresh_token"), "refresh-1");
+    }
+}
+
 #[test]
 fn asks_for_a_login_only_when_one_is_needed() {
     let client = connect("http://127.0.0.1:1/api");
@@ -290,6 +304,13 @@ fn asks_for_a_login_only_when_one_is_needed() {
             json!({"error": "invalid_grant", "error_description": "expired"}),
             "LOGIN Your login has ended",
             None,
+        ),
+        // The service no longer knows pkscan, because nobody allows it.
+        (
+            400,
+            json!({"error": "invalid_client", "error_description": "client not found"}),
+            "LOGIN Your login has ended",
+            Some("refresh-1"),
         ),
         // Another try can work, so the login stays.
         (
@@ -305,7 +326,7 @@ fn asks_for_a_login_only_when_one_is_needed() {
             Some("refresh-1"),
         ),
     ] {
-        let (url, _requests) = serve(vec![(status, answer)]);
+        let (url, _requests) = serve(vec![(status, answer.clone()), (status, answer)]);
         let client = connect(&url);
         let keychain = Memory::with("refresh-1");
         let failure = create_login(&client, &keychain).resume().err().unwrap();

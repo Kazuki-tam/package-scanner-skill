@@ -97,10 +97,11 @@ save new ones. `projects` lists the projects of your teams, and `init` writes th
 `scan --save` shows which project it saves to and as whom, and then sends the files. It counts as a scan of changes that were not merged
 yet, and leaves the latest result of the project as it is. Add `--main` when you scan the main branch. In a monorepo, each
 app has a file of its own: one that is only in a directory above is not followed, and `--project acme/web` names
-the project instead. When a scan was done and could not be saved, its result is shown, and the command does not end with 0.
+the project instead. The project keeps no trace of files that were found and not scanned, so `--main` refuses to go on with
+such a gap, unless you add `--allow-incomplete`. When a scan was done and could not be saved, its result is shown, and the command does not end with 0.
 
 `status` shows the latest
-saved scan of the main branch for the project that `.package-scanner.json` names, in this directory or above, or of one that you name, such as `pkscan status acme/web`. It takes `--fail-on`, `--allow-incomplete` and
+saved scan of the main branch for the project that `.package-scanner.json` in this directory names, or of one that you name, such as `pkscan status acme/web`. It takes `--fail-on`, `--allow-incomplete` and
 `--json` as `scan` does, and ends with 2 when nothing is saved yet.
 
 | Command                     | What it does                                                                    |
@@ -118,6 +119,9 @@ The login is kept in the keychain of your system: Keychain on macOS, the Credent
 Secret Service on Linux, such as GNOME Keyring or KWallet. It is never written to a file, so there is no login
 where no keychain runs, such as in most containers. Agents there can use the MCP server for teams, and workflows
 the GitHub Action.
+
+On macOS, the Keychain can ask once more after an update of `pkscan`, because it takes the new version for another
+program. A login that is not used for 30 days ends.
 
 What you allow holds for `pkscan` on all of your computers, and the last answer counts: a login without
 `--allow-save` also ends the saving on the others. To end all of the logins at once, remove `pkscan` on the page of

@@ -33,6 +33,10 @@ const ACCOUNT_PAGE: &str = "https://www.package-scanner.dev/account";
 /// Time to sign in to the service and GitHub on the way.
 const TIME_TO_ALLOW: Duration = Duration::from_secs(5 * 60);
 
+/// The service gives an answer again that got lost, but only within 30 seconds. After that, it takes
+/// the refresh token for stolen. So a lost answer has to be noticed soon, and asked for once more.
+const TIME_TO_RENEW: Duration = Duration::from_secs(10);
+
 const LOGIN_NEEDED: &str = "You are not logged in. Run `pkscan login` first.";
 
 pub fn log_in(options: &LoginOptions, connection: &Connection) -> Result<Outcome, Failure> {
@@ -186,30 +190,26 @@ impl<'a> Login<'a> {
         let issuer = self.client.to_address("/auth", &[]);
         let code = listener.wait(&state, &issuer, time_to_allow)?;
         let tokens = self
-            .request_tokens(&[
-                ("grant_type", "authorization_code"),
-                ("code", &code),
-                ("redirect_uri", &redirect_uri),
-                ("code_verifier", &verifier),
-            ])
+            .request_tokens(
+                &[
+                    ("grant_type", "authorization_code"),
+                    ("code", &code),
+                    ("redirect_uri", &redirect_uri),
+                    ("code_verifier", &verifier),
+                ],
+                None,
+            )
             .map_err(|error| error.to_string())?;
-        self.replace(&tokens.refresh)?;
+        // The login before is not ended at the service. If its token was used already, that would end
+        // the new login too, and those on all other computers. Nothing knows its token any more.
+        let lock = lock::take(&self.lock)?;
+        self.keep(&tokens.refresh)?;
+        drop(lock);
         Session {
             client: self.client,
             access_token: tokens.access,
         }
         .get("/account")
-    }
-
-    /// Stores a new login, and ends the one before, which nothing could use any more.
-    fn replace(&self, refresh_token: &str) -> Result<(), String> {
-        let _lock = lock::take(&self.lock)?;
-        let previous = self.keychain.read()?;
-        self.keep(refresh_token)?;
-        if let Some(previous) = previous {
-            let _ = self.revoke(&previous);
-        }
-        Ok(())
     }
 
     /// A refresh token that was used must not stay behind when the new one cannot be stored: when it
@@ -228,16 +228,17 @@ impl<'a> Login<'a> {
         let Some(refresh_token) = self.keychain.read().map_err(Failure::LoginNeeded)? else {
             return Err(Failure::LoginNeeded(LOGIN_NEEDED.to_owned()));
         };
-        let tokens = match self.request_tokens(&[
-            ("grant_type", "refresh_token"),
-            ("refresh_token", &refresh_token),
-        ]) {
+        let has_ended =
+            || Failure::LoginNeeded("Your login has ended. Run `pkscan login` again.".to_owned());
+        let tokens = match self.renew(&refresh_token) {
             Ok(tokens) => tokens,
             Err(RequestError::Refused { code, .. }) if code == "invalid_grant" => {
                 self.keychain.delete()?;
-                return Err(Failure::LoginNeeded(
-                    "Your login has ended. Run `pkscan login` again.".to_owned(),
-                ));
+                return Err(has_ended());
+            }
+            // The service forgets pkscan some time after nobody allows it any more.
+            Err(RequestError::Refused { code, .. }) if code == "invalid_client" => {
+                return Err(has_ended());
             }
             Err(error) => return Err(Failure::Other(error.to_string())),
         };
@@ -246,6 +247,22 @@ impl<'a> Login<'a> {
             client: self.client,
             access_token: tokens.access,
         })
+    }
+
+    fn renew(&self, refresh_token: &str) -> Result<Tokens, RequestError> {
+        let request = || {
+            self.request_tokens(
+                &[
+                    ("grant_type", "refresh_token"),
+                    ("refresh_token", refresh_token),
+                ],
+                Some(TIME_TO_RENEW),
+            )
+        };
+        match request() {
+            Err(RequestError::Failed(_) | RequestError::Refused { status: 500.., .. }) => request(),
+            result => result,
+        }
     }
 
     /// Ends the login here and at the service, and tells whether there was one.
@@ -271,6 +288,7 @@ impl<'a> Login<'a> {
                 ("token", refresh_token),
                 ("token_type_hint", "refresh_token"),
             ],
+            None,
         );
         match result {
             Ok(_) => Ok(()),
@@ -280,11 +298,17 @@ impl<'a> Login<'a> {
         }
     }
 
-    fn request_tokens(&self, fields: &[(&str, &str)]) -> Result<Tokens, RequestError> {
+    fn request_tokens(
+        &self,
+        fields: &[(&str, &str)],
+        time_limit: Option<Duration>,
+    ) -> Result<Tokens, RequestError> {
         let resource = self.resource();
         let mut form = vec![("client_id", CLIENT_ID), ("resource", &resource)];
         form.extend_from_slice(fields);
-        let answer = self.client.post_form("/auth/oauth2/token", &form)?;
+        let answer = self
+            .client
+            .post_form("/auth/oauth2/token", &form, time_limit)?;
         let read = |name: &str| {
             answer[name]
                 .as_str()

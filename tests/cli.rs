@@ -1008,7 +1008,7 @@ fn keeps_the_login_from_another_server() {
     let output = run(&folder.0, NOWHERE, &["status", "acme"]);
     assert!(stderr(&output).contains("it must look like team-id/project-id"));
     let output = run(&folder.0, NOWHERE, &["status"]);
-    assert!(stderr(&output).contains("No .package-scanner.json here names a project"));
+    assert!(stderr(&output).contains("No .package-scanner.json in this directory names a project"));
 }
 
 /// As in a container. What needs no keychain is tried in the tests of the modules, because a real
@@ -1072,7 +1072,7 @@ fn saves_only_in_a_project_that_is_named_for_the_directory() {
     // In a monorepo, the file above can belong to another app.
     let output = run(&["scan", "app", "--save", "--dry-run"]);
     assert_eq!(output.status.code(), Some(2));
-    assert!(stderr(&output).contains("add --project acme/web"));
+    assert!(stderr(&output).contains("name acme/web in the command"));
     let output = run(&[
         "scan",
         "app",

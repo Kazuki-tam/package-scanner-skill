@@ -84,10 +84,19 @@ impl Client {
         )
     }
 
-    pub fn post_form(&self, path: &str, fields: &[(&str, &str)]) -> Result<Value, RequestError> {
+    /// With a time limit of its own, when it cannot wait for as long as others.
+    pub fn post_form(
+        &self,
+        path: &str,
+        fields: &[(&str, &str)],
+        time_limit: Option<Duration>,
+    ) -> Result<Value, RequestError> {
+        let mut request = self.agent.post(self.to_address(path, &[]));
+        if let Some(time_limit) = time_limit {
+            request = request.config().timeout_global(Some(time_limit)).build();
+        }
         read_answer(
-            self.agent
-                .post(self.to_address(path, &[]))
+            request
                 .header("Accept", "application/json")
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .send(to_query(fields)),
@@ -132,6 +141,8 @@ pub struct SaveTarget {
     /// Such as `acme/web`.
     pub project: String,
     pub is_before_merge: bool,
+    /// Whether a scan that leaves something out is refused.
+    pub must_be_complete: bool,
 }
 
 /// As a form, which takes no space for escaping.

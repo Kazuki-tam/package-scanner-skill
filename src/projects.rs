@@ -8,7 +8,9 @@ use crate::account::Session;
 use crate::args::{Connection, InitOptions, ProjectsOptions, StatusOptions};
 use crate::findings::{count, list, token};
 use crate::output::{SCHEMA_VERSION, print, print_json};
-use crate::project_file::{NAME, read_private_scopes, read_project, write_project};
+use crate::project_file::{
+    NAME, read_own_project, read_private_scopes, require_project, write_project,
+};
 use crate::report::Report;
 use crate::save::describe_changes;
 use crate::text::{Style, paint, to_line};
@@ -16,9 +18,15 @@ use crate::{Failure, Outcome};
 
 pub fn show_status(options: &StatusOptions, connection: &Connection) -> Result<Outcome, Failure> {
     let here = Path::new(".");
-    let (project, private_scopes) = match &options.project {
-        Some(project) => (project.clone(), Vec::new()),
-        None => (find_project(here)?, read_private_scopes([here])?),
+    let project = match &options.project {
+        Some(project) => project.clone(),
+        None => require_project(here)?,
+    };
+    // Those of this directory say nothing about another project.
+    let private_scopes = if read_own_project(here)?.as_ref() == Some(&project) {
+        read_private_scopes([here])?
+    } else {
+        Vec::new()
     };
     let client = connection.open_for_teams()?;
     let answer = read_latest(&Session::open(&client)?, &project)?;
@@ -27,21 +35,31 @@ pub fn show_status(options: &StatusOptions, connection: &Connection) -> Result<O
 
 pub fn init(options: &InitOptions, connection: &Connection) -> Result<Outcome, Failure> {
     let client = connection.open_for_teams()?;
-    let project = read_name(&Session::open(&client)?, &options.project)?;
+    let project = find_project(&Session::open(&client)?, &options.project)?;
     write_project(Path::new("."), &options.project)?;
-    print(&format!("{NAME} now names the project {project}\n"))?;
+    print(&format!("{NAME} now names the project {}\n", project.name))?;
     Ok(Outcome::Passed)
 }
 
-/// Such as `Web (acme/web)`. Fails when there is no such project in a team of the person.
-pub fn read_name(session: &Session, project: &str) -> Result<String, Failure> {
+pub struct ListedProject {
+    /// Such as `Web (acme/web)`.
+    pub name: String,
+    /// Whether the person may save there, and allowed pkscan to.
+    pub can_save: bool,
+}
+
+/// Fails when there is no such project in a team of the person.
+pub fn find_project(session: &Session, project: &str) -> Result<ListedProject, Failure> {
     let answer = session.get("/projects")?;
     list(&answer["projects"])
         .iter()
         .find(|it| it["project"] == project)
         .map(|it| {
             let name = it["name"].as_str().map(to_line).unwrap_or_default();
-            format!("{name} ({project})")
+            ListedProject {
+                name: format!("{name} ({project})"),
+                can_save: it["canSave"] == true,
+            }
         })
         .ok_or_else(|| {
             Failure::Other(format!(
@@ -63,14 +81,6 @@ pub fn show_all(options: &ProjectsOptions, connection: &Connection) -> Result<Ou
         print(&format_projects(&answer))?;
     }
     Ok(Outcome::Passed)
-}
-
-fn find_project(directory: &Path) -> Result<String, String> {
-    read_project(directory)?.ok_or_else(|| {
-        format!(
-            "No {NAME} here names a project. Name one, such as `pkscan status team-id/project-id`. `pkscan projects` lists them."
-        )
-    })
 }
 
 fn read_latest(session: &Session, project: &str) -> Result<Value, Failure> {
@@ -189,7 +199,9 @@ fn to_date(value: &Value) -> String {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{describe_scan, find_project, format_projects, read_latest, show, write_project};
+    use super::{
+        describe_scan, format_projects, read_latest, require_project, show, write_project,
+    };
     use crate::Outcome;
     use crate::account::Session;
     use crate::args::{FailOn, ResultOptions, StatusOptions};
@@ -288,15 +300,18 @@ mod tests {
         std::fs::create_dir_all(folder.join(".git")).unwrap();
         std::fs::create_dir_all(folder.join("app")).unwrap();
         let file = folder.join(".package-scanner.json");
-        let error = find_project(&folder).unwrap_err();
-        assert!(error.contains("No .package-scanner.json here names a project"));
+        let error = require_project(&folder).unwrap_err();
+        assert!(error.contains("Run `pkscan init team-id/project-id` there"));
         std::fs::write(&file, r#"{"privateScopes":["@acme"]}"#).unwrap();
         write_project(&folder, "acme/web").unwrap();
         assert_eq!(
             std::fs::read_to_string(&file).unwrap(),
             "{\n  \"privateScopes\": [\n    \"@acme\"\n  ],\n  \"project\": \"acme/web\"\n}\n"
         );
-        assert_eq!(find_project(&folder.join("app")).unwrap(), "acme/web");
+        assert_eq!(require_project(&folder).unwrap(), "acme/web");
+        // In a monorepo, the one above can belong to another app.
+        let error = require_project(&folder.join("app")).unwrap_err();
+        assert!(error.contains("One above names acme/web"));
 
         // Another project is not replaced.
         write_project(&folder, "acme/web").unwrap();
@@ -305,7 +320,7 @@ mod tests {
 
         std::fs::write(&file, r#"{"project":"acme/web?x"}"#).unwrap();
         assert!(
-            find_project(&folder)
+            require_project(&folder)
                 .unwrap_err()
                 .contains("must look like")
         );

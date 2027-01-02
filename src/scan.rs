@@ -9,7 +9,9 @@ use crate::findings::list;
 use crate::output::{SCHEMA_VERSION, print, print_json, tell};
 use crate::report::Report;
 use crate::request::{Client, RequestError, SaveTarget};
-use crate::save::{Save, describe_target, find_target, prepare_save, read_saved};
+use crate::save::{
+    HOW_TO_GO_ON, Save, describe_target, find_target, prepare_save, read_saved, refuse_gaps,
+};
 use crate::text::to_line;
 use crate::{Failure, Outcome};
 
@@ -38,7 +40,8 @@ pub fn run(options: &ScanOptions, connection: &Connection) -> Result<Outcome, Fa
     let way = match target {
         Some(target) => {
             let session = Session::open(&client)?;
-            prepare_save(&session, &target, &project)?;
+            refuse_gaps(&target, &project)?;
+            prepare_save(&session, &target)?;
             Way::Save(session, target)
         }
         None => Way::Check(&client),
@@ -61,8 +64,17 @@ impl Way<'_> {
                 Ok((answer, None))
             }
             Way::Save(session, target) => {
-                let answer = send(project, |project| session.save(project, target))
-                    .map_err(account::to_failure)?;
+                let save = |project: &Project| session.save(project, target);
+                let answer = if target.must_be_complete {
+                    save(project).map_err(|error| match error {
+                        error if is_python_refused(&error) => {
+                            Failure::Other(format!("{error}. {HOW_TO_GO_ON}"))
+                        }
+                        error => account::to_failure(error),
+                    })?
+                } else {
+                    send(project, save).map_err(account::to_failure)?
+                };
                 let (report, save) = read_saved(answer, target)?;
                 Ok((report, Some(save)))
             }
@@ -77,6 +89,9 @@ fn scan(options: &ScanOptions, mut project: Project, way: &Way) -> Result<Outcom
     ));
     let (answer, save) = way.send(&mut project)?;
     check_coverage(&project, &answer)?;
+    if save.is_some() && !project.skipped.is_empty() {
+        tell("warning: The saved scan does not say what was not scanned");
+    }
 
     let mut report = Report::read(&answer, &project.private_scopes)?;
     report.is_complete &= project.skipped.is_empty();
@@ -208,7 +223,7 @@ mod tests {
     use crate::args::{Arguments, Command};
     use crate::files::{Selection, Skipped};
     use crate::request::{Client, SaveTarget};
-    use crate::save::prepare_save;
+    use crate::save::{prepare_save, refuse_gaps};
     use crate::test_server::serve;
     use crate::{Failure, Outcome};
 
@@ -239,6 +254,7 @@ mod tests {
         SaveTarget {
             project: "acme/web".to_owned(),
             is_before_merge,
+            must_be_complete: !is_before_merge,
         }
     }
 
@@ -319,32 +335,60 @@ mod tests {
                 json!({"account": {"name": "Alice"}, "canSave": can_save}),
             )
         };
-        let projects = |project: &str| {
+        let projects = |project: &str, can_save: bool| {
             (
                 200,
-                json!({"projects": [{"project": project, "name": "Web"}]}),
+                json!({"projects": [{"project": project, "name": "Web", "canSave": can_save}]}),
             )
         };
+
+        let (url, _requests) = serve(vec![account(true), projects("acme/web", true)]);
+        let client = connect(&url);
+        prepare_save(&Session::for_tests(&client), &target(false)).unwrap();
+
+        let (url, _requests) = serve(vec![account(false)]);
+        let client = connect(&url);
+        let failure = prepare_save(&Session::for_tests(&client), &target(true));
+        assert!(matches!(failure, Err(Failure::LoginNeeded(it)) if it.contains("--allow-save")));
+
+        let (url, _requests) = serve(vec![account(true), projects("acme/api", true)]);
+        let client = connect(&url);
+        let failure = prepare_save(&Session::for_tests(&client), &target(true));
+        assert!(
+            matches!(failure, Err(Failure::Other(it)) if it.contains("There is no project acme/web"))
+        );
+
+        // Somebody who can only view the team.
+        let (url, _requests) = serve(vec![account(true), projects("acme/web", false)]);
+        let client = connect(&url);
+        let failure = prepare_save(&Session::for_tests(&client), &target(true));
+        assert!(
+            matches!(failure, Err(Failure::Other(it)) if it.contains("can only view the team"))
+        );
+    }
+
+    /// The project would show a clean state, and nobody could see what is missing from it.
+    #[test]
+    fn saves_no_gaps_as_the_state_of_the_main_branch() {
         let mut project = collect();
+        refuse_gaps(&target(false), &project).unwrap();
         project.skipped.push(Skipped {
             path: PathBuf::from("yarn.lock"),
             reason: "two".to_owned(),
         });
+        refuse_gaps(&target(true), &project).unwrap();
+        let error = refuse_gaps(&target(false), &project).unwrap_err();
+        assert!(error.contains("--allow-incomplete"));
 
-        let (url, _requests) = serve(vec![account(true), projects("acme/web")]);
+        // Nor does it leave out a file that the service cannot read.
+        let (url, requests) = serve(vec![(
+            400,
+            json!({"code": "INVALID_PYTHON_FILE", "message": "No packages"}),
+        )]);
         let client = connect(&url);
-        prepare_save(&Session::for_tests(&client), &target(false), &project).unwrap();
-
-        let (url, _requests) = serve(vec![account(false)]);
-        let client = connect(&url);
-        let failure = prepare_save(&Session::for_tests(&client), &target(true), &project);
-        assert!(matches!(failure, Err(Failure::LoginNeeded(it)) if it.contains("--allow-save")));
-
-        let (url, _requests) = serve(vec![account(true), projects("acme/api")]);
-        let client = connect(&url);
-        let failure = prepare_save(&Session::for_tests(&client), &target(true), &project);
-        assert!(
-            matches!(failure, Err(Failure::Other(it)) if it.contains("There is no project acme/web"))
-        );
+        let way = Way::Save(Session::for_tests(&client), target(false));
+        let failure = scan(&options(&["--main"]), collect(), &way);
+        assert!(matches!(failure, Err(Failure::Other(it)) if it.contains("--allow-incomplete")));
+        assert_eq!(requests.iter().count(), 1);
     }
 }

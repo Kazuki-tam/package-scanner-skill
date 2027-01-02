@@ -33,8 +33,23 @@ pub fn read_private_scopes<'a>(
     Ok(scopes)
 }
 
-/// The project that the nearest file names, such as `acme/web`.
-pub fn read_project(directory: &Path) -> Result<Option<String>, String> {
+/// The project that the file of this directory names. In a monorepo, one above can belong to another
+/// app, so it is only mentioned, and not followed.
+pub fn require_project(directory: &Path) -> Result<String, String> {
+    if let Some(project) = read_own_project(directory)? {
+        return Ok(project);
+    }
+    Err(match read_nearest_project(directory)? {
+        Some(project) => format!(
+            "No {NAME} in this directory names a project. One above names {project}, which can be another app. If this one belongs to it, name {project} in the command."
+        ),
+        None => format!(
+            "No {NAME} in this directory names a project. Run `pkscan init team-id/project-id` there, or name the project in the command. `pkscan projects` lists yours."
+        ),
+    })
+}
+
+fn read_nearest_project(directory: &Path) -> Result<Option<String>, String> {
     for file in read_files(directory)? {
         if let Some(project) = file.project()? {
             return Ok(Some(project));
@@ -43,7 +58,6 @@ pub fn read_project(directory: &Path) -> Result<Option<String>, String> {
     Ok(None)
 }
 
-/// The project that the file of this directory itself names.
 pub fn read_own_project(directory: &Path) -> Result<Option<String>, String> {
     let path = directory.join(NAME);
     if !is_there(&path) {
@@ -58,6 +72,13 @@ pub fn write_project(directory: &Path, project: &str) -> Result<(), String> {
     let path = directory.join(NAME);
     let mut fields = Map::new();
     if is_there(&path) {
+        // A link of a project that comes from somebody else can lead to any file.
+        if !fs::symlink_metadata(&path).is_ok_and(|file| file.is_file()) {
+            return Err(format!(
+                "Refusing to write to {}, which is a link",
+                path.display()
+            ));
+        }
         let file = ProjectFile::read(path.clone())?;
         if let Some(named) = file.project()?
             && named != project

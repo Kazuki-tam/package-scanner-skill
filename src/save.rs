@@ -1,7 +1,5 @@
 //! Saves a scan in a project of a team.
 
-use std::path::Path;
-
 use serde_json::{Value, json};
 
 use crate::Failure;
@@ -10,10 +8,12 @@ use crate::args::ScanOptions;
 use crate::files::{Project, parent};
 use crate::findings::{count, list};
 use crate::output::tell;
-use crate::project_file::{NAME, read_own_project, read_project};
-use crate::projects::read_name;
+use crate::project_file::require_project;
+use crate::projects::find_project;
 use crate::request::SaveTarget;
 use crate::text::to_line;
+
+pub const HOW_TO_GO_ON: &str = "Name the files to scan with --lockfile, or add --allow-incomplete.";
 
 /// What became of it.
 pub struct Save {
@@ -23,8 +23,7 @@ pub struct Save {
     changes: Value,
 }
 
-/// Which project the scan goes to. In a monorepo, a file above can belong to another app, so it is
-/// only named, and not followed.
+/// Which project the scan goes to.
 pub fn find_target(options: &ScanOptions) -> Result<SaveTarget, String> {
     let directory = match options.lockfile.first() {
         Some(lockfile) => parent(lockfile),
@@ -32,41 +31,41 @@ pub fn find_target(options: &ScanOptions) -> Result<SaveTarget, String> {
     };
     let project = match &options.project {
         Some(project) => project.clone(),
-        None => read_own_project(directory)?.ok_or_else(|| describe_missing(directory))?,
+        None => require_project(directory)?,
     };
     Ok(SaveTarget {
         project,
         is_before_merge: !options.main,
+        must_be_complete: options.main && !options.result.allow_incomplete,
     })
 }
 
-fn describe_missing(directory: &Path) -> String {
-    match read_project(directory) {
-        Ok(Some(project)) => format!(
-            "There is no project for this directory. {NAME} in a directory above names {project}, which can be another app. If this one belongs to it, add --project {project}."
-        ),
-        Err(error) => error,
-        Ok(None) => format!(
-            "No {NAME} next to the lockfile names a project. Run `pkscan init team-id/project-id` there, or add --project. `pkscan projects` lists yours."
-        ),
+/// The project of the team keeps no trace of a file that was not scanned. For the main branch, whose
+/// state the team relies on, somebody has to decide that this is fine.
+pub fn refuse_gaps(target: &SaveTarget, project: &Project) -> Result<(), String> {
+    if !target.must_be_complete || project.skipped.is_empty() {
+        return Ok(());
     }
+    Err(format!(
+        "Not everything here can be scanned, and the saved state of the main branch would not say so. {HOW_TO_GO_ON}"
+    ))
 }
 
 /// Makes sure that the person may save before any file is sent, and shows where it goes as whom.
-pub fn prepare_save(
-    session: &Session,
-    target: &SaveTarget,
-    project: &Project,
-) -> Result<(), Failure> {
+pub fn prepare_save(session: &Session, target: &SaveTarget) -> Result<(), Failure> {
     let account = session.check_save()?;
-    let name = read_name(session, &target.project)?;
+    let project = find_project(session, &target.project)?;
+    if !project.can_save {
+        return Err(Failure::Other(format!(
+            "You can only view the team of {}, so you cannot save a scan there",
+            project.name
+        )));
+    }
     tell(&format!(
-        "Saving as {account} in the project {name}, {}",
+        "Saving as {account} in the project {}, {}",
+        project.name,
         describe_state(target)
     ));
-    if !project.skipped.is_empty() {
-        tell("warning: The saved scan does not say what was not scanned");
-    }
     Ok(())
 }
 
