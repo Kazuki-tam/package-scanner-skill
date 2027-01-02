@@ -1,5 +1,5 @@
-# Sends requests as the skill describes them to the live service, with packages whose result is
-# known. The unit tests make up its answers, so only this notices when they differ.
+# Runs pkscan, and sends requests with curl as the skill describes them, to the live service, with packages
+# whose result is known. The unit tests make up its answers, so only this notices when they differ.
 name: Live Check
 
 on:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   python:
-    name: Python with curl and the helper
+    name: Python with curl
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -38,7 +38,6 @@ jobs:
           source = { registry = "https://pypi.org/simple" }
           TOML
           echo '3.12.3' > .python-version
-          printf '%s\n' '--index-url https://user:secret@pypi.org/simple' 'num2words==0.5.15' > requirements.txt
           cat > package-lock.json <<'JSON'
           {
             "name": "app",
@@ -72,22 +71,8 @@ jobs:
             and .status == "update-required")' alone.json
           jq -e '.summary.total == 2 and (.ecosystems | contains(["npm", "pypi"]))' both.json
 
-      - name: Send a file of Python with the helper, and look a package up
-        working-directory: live
-        run: |
-          helper=../skills/package-scanner-cli/scripts/package_scanner.js
-          node "$helper" analyze --python-lock requirements.txt > partial.json
-          jq -e '.isPartialRequirements and .assessment.verdict == "malicious"' partial.json
-          node "$helper" analyze --lockfile uv.lock > alone.json
-          jq -e '.assessment.verdict == "malicious"' alone.json
-          node "$helper" search --name num2words --version 0.5.15 --ecosystem pypi > pypi.json
-          node "$helper" vulnerabilities --name requests --version 2.31.0 --ecosystem pypi > vulnerable.json
-          jq -c . pypi.json
-          jq -e '(.hits | length) > 0' pypi.json
-          jq -e '.status == "ok" and (.hits | length) > 0' vulnerable.json
-
   wordpress:
-    name: WordPress with curl and the helper
+    name: WordPress with curl
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -118,17 +103,6 @@ jobs:
             and any(.assessment.actions[]; .type == "update-wordpress")
             and any(.runtime[]; .name == "wordpress" and .status == "update-required")
             and all(.vulnerabilities[]; .source.url and (.source.notices | length) > 0)' site.json
-
-      - name: Send the lists with the helper, and look a plugin up
-        working-directory: live
-        run: |
-          helper=../skills/package-scanner-cli/scripts/package_scanner.js
-          node "$helper" analyze --wordpress-plugins wp-plugins.json --wordpress-themes wp-themes.json > site.json
-          jq -e '.assessment.verdict == "vulnerable" and .summary.total == 2' site.json
-          node "$helper" vulnerabilities --name contact-form-7 --version 5.3.1 --ecosystem wordpress-plugins > known.json
-          jq -e '.status == "ok" and (.hits | length) > 0' known.json
-          node "$helper" vulnerabilities --name no-such-plugin-of-package-scanner --version 1.0 --ecosystem wordpress-plugins > unknown.json
-          jq -e '.isNameUnconfirmed == true' unknown.json
 
   cli:
     name: The command line tool

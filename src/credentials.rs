@@ -1,7 +1,7 @@
 //! Takes user names, passwords and queries out of addresses, such as that of a private index in a
 //! requirements.txt, or of a git repository in a package.json. The service needs none of them.
 //!
-//! The service, the GitHub Action and the helper of the skill do the same, with regular expressions
+//! The service and the GitHub Action do the same, with regular expressions
 //! that look ahead. Keep them alike: `tests/address-cases.json` holds cases for all of them.
 
 const ENCODED_START: &str = "%3A%2F%2F";
