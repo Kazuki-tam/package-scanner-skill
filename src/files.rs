@@ -563,7 +563,7 @@ fn read_file(path: &Path, kind: Kind) -> Result<ProjectFile, String> {
     let content = read_text(&real_path)?;
     let content = match kind {
         Kind::Lockfile | Kind::PackageJson | Kind::ComposerLock | Kind::PythonLock => {
-            remove_credentials(&content)
+            remove_credentials(content)
         }
         _ => content,
     };
@@ -578,10 +578,13 @@ fn read_file(path: &Path, kind: Kind) -> Result<ProjectFile, String> {
 pub fn read_text(path: &Path) -> Result<String, String> {
     let fail = |error: std::io::Error| describe_read_error(path, &error);
     // Asked before it is opened, because opening a pipe waits for somebody to write.
-    if !fs::metadata(path).map_err(fail)?.is_file() {
+    let metadata = fs::metadata(path).map_err(fail)?;
+    if !metadata.is_file() {
         return Err(format!("Not a regular file: {}", path.display()));
     }
-    let mut bytes = Vec::new();
+    // The size is a hint for the memory alone. What is read decides.
+    let size = metadata.len().min(MAX_REQUEST_BYTES as u64) as usize;
+    let mut bytes = Vec::with_capacity(size + 1);
     File::open(path)
         .map_err(fail)?
         .take(MAX_REQUEST_BYTES as u64 + 1)
@@ -593,7 +596,7 @@ pub fn read_text(path: &Path) -> Result<String, String> {
             path.display()
         ));
     }
-    let text = decode(&bytes);
+    let text = decode(bytes);
     // Such as UTF-16 without a mark, in which no credentials would be found.
     if text.contains('\0') {
         return Err(format!("Not a text file in UTF-8: {}", path.display()));
@@ -602,16 +605,18 @@ pub fn read_text(path: &Path) -> Result<String, String> {
 }
 
 /// PowerShell on Windows can write the output of a command in UTF-16. Its mark tells.
-fn decode(bytes: &[u8]) -> String {
+fn decode(bytes: Vec<u8>) -> String {
     let decode_utf16 = |bytes: &[u8], read: fn([u8; 2]) -> u16| {
         let units: Vec<u16> = bytes.as_chunks().0.iter().map(|pair| read(*pair)).collect();
         String::from_utf16_lossy(&units)
     };
-    match bytes {
+    match bytes.as_slice() {
         [0xff, 0xfe, rest @ ..] => decode_utf16(rest, u16::from_le_bytes),
         [0xfe, 0xff, rest @ ..] => decode_utf16(rest, u16::from_be_bytes),
         [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
-        _ => String::from_utf8_lossy(bytes).into_owned(),
+        // Most files are this, and are taken as they are, without a copy.
+        _ => String::from_utf8(bytes)
+            .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()),
     }
 }
 

@@ -93,7 +93,8 @@ fn to_form(project: &Project) -> (String, Vec<u8>) {
     let number = || RandomState::new().build_hasher().finish();
     let boundary = format!("package-scanner-{:016x}{:016x}", number(), number());
 
-    let mut body = Vec::new();
+    let size: usize = project.files.iter().map(|file| file.content.len()).sum();
+    let mut body = Vec::with_capacity(size + 256 * (project.files.len() + 1));
     for file in &project.files {
         let field = file.kind.field();
         body.extend_from_slice(

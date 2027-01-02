@@ -52,7 +52,7 @@ pub fn run(options: &ScanOptions, connection: &Connection) -> Result<Outcome, St
     let outcome = options.result.judge(&findings, is_complete);
 
     if options.result.json {
-        print_json(&json!({
+        let mut result = json!({
             "schemaVersion": SCHEMA_VERSION,
             "outcome": outcome.id(),
             "verdict": assessment["verdict"],
@@ -65,8 +65,10 @@ pub fn run(options: &ScanOptions, connection: &Connection) -> Result<Outcome, St
                 "path": file.path.to_string_lossy(),
                 "reason": file.reason,
             })).collect::<Vec<_>>(),
-            "report": answer,
-        }))?;
+        });
+        // Handed over, and not copied, because it can have megabytes.
+        result["report"] = answer;
+        print_json(&result)?;
     } else {
         print(&format_result(
             &answer,

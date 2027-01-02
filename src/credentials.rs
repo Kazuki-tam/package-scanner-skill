@@ -6,12 +6,21 @@
 
 const ENCODED_START: &str = "%3A%2F%2F";
 
-pub fn remove_credentials(content: &str) -> String {
+/// Most files hold nothing to take out, and a lockfile can have megabytes. So each step looks for
+/// the one character that its addresses start with, and copies the text only when it changes.
+pub fn remove_credentials(mut content: String) -> String {
     // User names first, because a password can hold the characters that end an address below.
-    let content = remove_users(content);
-    let content = remove_encoded_users(&content);
-    let content = remove_encoded_queries(&content);
-    remove_queries(&content)
+    for remove in [
+        remove_users,
+        remove_encoded_users,
+        remove_encoded_queries,
+        remove_queries,
+    ] {
+        if let Some(cleaned) = remove(&content) {
+            content = cleaned;
+        }
+    }
+    content
 }
 
 /// The length of `://`, whose slashes JSON can write as `\/`.
@@ -22,8 +31,8 @@ fn address_start(text: &str) -> Option<usize> {
     Some(text.len() - rest.len())
 }
 
-fn remove_users(text: &str) -> String {
-    rewrite(text, |rest| {
+fn remove_users(text: &str) -> Option<String> {
+    rewrite(text, ':', |rest| {
         let start = address_start(rest)?;
         let host = &rest[start..];
         let end = host
@@ -35,8 +44,8 @@ fn remove_users(text: &str) -> String {
 }
 
 /// Yarn 2+ records the address of an archive inside of another one, and encodes it for that.
-fn remove_encoded_users(text: &str) -> String {
-    rewrite(text, |rest| {
+fn remove_encoded_users(text: &str) -> Option<String> {
+    rewrite(text, '%', |rest| {
         if !starts_with_ignoring_case(rest, ENCODED_START) {
             return None;
         }
@@ -57,8 +66,8 @@ fn remove_encoded_users(text: &str) -> String {
     })
 }
 
-fn remove_encoded_queries(text: &str) -> String {
-    rewrite(text, |rest| {
+fn remove_encoded_queries(text: &str) -> Option<String> {
+    rewrite(text, '%', |rest| {
         if !starts_with_ignoring_case(rest, ENCODED_START) {
             return None;
         }
@@ -89,30 +98,52 @@ fn ends_encoded_part(c: char) -> bool {
     is_space(c) || matches!(c, '"' | '/' | '#' | '&')
 }
 
-/// Goes through the text once. Where `find` answers, the range of the rest that it names is left
-/// out, and the search goes on behind it.
-fn rewrite(text: &str, find: impl Fn(&str) -> Option<(usize, usize)>) -> String {
-    let mut output = String::with_capacity(text.len());
+/// Goes through the text once, from one `marker` to the next. Where `find` answers, the range of
+/// the rest that it names is left out, and the search goes on behind it. Returns nothing when the
+/// text stays as it is.
+fn rewrite(
+    text: &str,
+    marker: char,
+    find: impl Fn(&str) -> Option<(usize, usize)>,
+) -> Option<String> {
+    let mut output: Option<String> = None;
     let mut kept = 0;
     let mut position = 0;
-    while let Some(offset) = text[position..].find([':', '%']) {
+    while let Some(offset) = text[position..].find(marker) {
         let start = position + offset;
         if let Some((from, to)) = find(&text[start..]) {
-            output.push_str(&text[kept..start + from]);
+            output
+                .get_or_insert_with(|| String::with_capacity(text.len()))
+                .push_str(&text[kept..start + from]);
             kept = start + to;
             position = kept;
         } else {
-            position = start + 1;
+            position = start + marker.len_utf8();
         }
     }
-    output.push_str(&text[kept..]);
-    output
+    output.map(|output| output + &text[kept..])
+}
+
+/// A break ends every line, so each line is looked at alone, and only when it has a `?`.
+fn remove_queries(text: &str) -> Option<String> {
+    if !text.contains('?') {
+        return None;
+    }
+    let mut output = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        if line.contains('?') {
+            push_without_queries(&mut output, line);
+        } else {
+            output.push_str(line);
+        }
+    }
+    // Nothing is ever put in.
+    (output.len() < text.len()).then_some(output)
 }
 
 /// Looks at each text without a break. Quotes end it, and so does the backslash in front of an
 /// escaped one.
-fn remove_queries(text: &str) -> String {
-    let mut output = String::with_capacity(text.len());
+fn push_without_queries(output: &mut String, text: &str) {
     let mut word_start = 0;
     let mut position = 0;
     while let Some(c) = text[position..].chars().next() {
@@ -126,13 +157,12 @@ fn remove_queries(text: &str) -> String {
             position += length;
             continue;
         }
-        push_without_query(&mut output, &text[word_start..position]);
+        push_without_query(output, &text[word_start..position]);
         output.push(c);
         position += c.len_utf8();
         word_start = position;
     }
-    push_without_query(&mut output, &text[word_start..]);
-    output
+    push_without_query(output, &text[word_start..]);
 }
 
 /// Of `\/` and of `\u0026`, which belong to the text around them. 0 for any other.
@@ -207,7 +237,7 @@ mod tests {
         for case in cases {
             let field = |name: &str| case[name].as_str().unwrap();
             assert_eq!(
-                remove_credentials(field("content")),
+                remove_credentials(field("content").to_owned()),
                 field("expected"),
                 "{}",
                 field("name")
@@ -219,7 +249,7 @@ mod tests {
     fn reads_a_crafted_file_at_once() {
         let start = Instant::now();
         for part in ["://", "://?(", "%3A%2F%2F", "%3F", "(", "\\/", ":", "@"] {
-            remove_credentials(&format!("://?{}", part.repeat(100_000)));
+            remove_credentials(format!("://?{}", part.repeat(100_000)));
         }
         assert!(start.elapsed() < Duration::from_secs(5));
     }
