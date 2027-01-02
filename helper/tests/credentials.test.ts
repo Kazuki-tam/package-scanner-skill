@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { removeCredentials } from "../src/credentials";
 /** The command line tool reads the same cases, so that both stay alike. */
-import FILES from "./address-cases.json";
+import FILES from "../../tests/address-cases.json";
 
 describe("removeCredentials", () => {
   it.each(FILES)("reads $name", ({ content, expected }) => {

@@ -4,8 +4,8 @@ use crate::Outcome;
 use crate::args::{Connection, ScanOptions};
 use crate::files::{self, Project, Selection, Skipped};
 use crate::findings::{
-    Finding, Lists, count, describe_package, format_findings, format_notices, list, list_findings,
-    read_list,
+    Finding, Lists, Severity, count, describe_package, format_findings, format_notices, join, list,
+    list_findings, read_list,
 };
 use crate::output::{SCHEMA_VERSION, print, print_json, tell};
 use crate::request::{Client, RequestError};
@@ -44,15 +44,9 @@ pub fn run(options: &ScanOptions, connection: &Connection) -> Result<Outcome, St
         malware: read_list(&answer, "malware")?,
         vulnerabilities: read_list(&answer, "vulnerabilities")?,
     };
-    let counted = answer["summary"]["vulnerabilityCount"].as_u64();
-    if counted.is_some_and(|counted| counted > lists.vulnerabilities.len() as u64) {
-        return Err(
-            "The service counts more vulnerabilities than it lists, so they cannot be judged"
-                .to_owned(),
-        );
-    }
     let assessment = &answer["assessment"];
     let findings = list_findings(&lists, assessment);
+    check_counts(&answer, &lists, &findings)?;
     let is_complete =
         project.skipped.is_empty() && is_complete(assessment, &project.private_scopes);
     let outcome = options.result.judge(&findings, is_complete);
@@ -118,15 +112,29 @@ fn is_private(gap: &Value, scopes: &[String]) -> bool {
             is_whole
                 && !packages.is_empty()
                 && packages.iter().all(|package| {
-                    scopes::is_private(
-                        package["name"].as_str().unwrap_or_default(),
-                        package["ecosystem"].as_str().unwrap_or("npm"),
-                        scopes,
-                    )
+                    let source = package["source"].as_str().unwrap_or_default();
+                    !is_public(source)
+                        && scopes::is_private(
+                            package["name"].as_str().unwrap_or_default(),
+                            package["ecosystem"].as_str().unwrap_or("npm"),
+                            scopes,
+                        )
                 })
         }
         _ => false,
     }
+}
+
+/// Whether a source is a public registry. A file there that belongs to another release is no private
+/// package, whatever the lockfile calls it.
+fn is_public(source: &str) -> bool {
+    [
+        "registry.npmjs.org",
+        "registry.yarnpkg.com",
+        "files.pythonhosted.org",
+    ]
+    .iter()
+    .any(|host| source.starts_with(host))
 }
 
 fn warn_skipped(skipped: &Skipped) {
@@ -142,7 +150,6 @@ fn list_names(project: &Project) -> String {
         .files
         .iter()
         .map(|file| file.path.display().to_string())
-        .map(|name| name.strip_prefix("./").unwrap_or(&name).to_owned())
         .collect();
     names.join(", ")
 }
@@ -202,6 +209,26 @@ fn check_coverage(project: &Project, answer: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// What the service counts or decides, but does not list, cannot be judged.
+fn check_counts(answer: &Value, lists: &Lists, findings: &[Finding]) -> Result<(), String> {
+    let has_more = |name: &str, listed: &[Value]| {
+        answer["summary"][name]
+            .as_u64()
+            .is_some_and(|counted| counted > listed.len() as u64)
+    };
+    let is_malware_missing = answer["assessment"]["verdict"] == "malicious"
+        && !findings.iter().any(|it| it.severity == Severity::Malware);
+    if has_more("malwareCount", lists.malware)
+        || has_more("vulnerabilityCount", lists.vulnerabilities)
+        || is_malware_missing
+    {
+        return Err(
+            "The service found more than it lists, so the result cannot be judged".to_owned(),
+        );
+    }
+    Ok(())
+}
+
 fn format_result(
     answer: &Value,
     findings: &[Finding],
@@ -230,7 +257,10 @@ fn format_result(
         .filter(|entry| entry["accepted"].is_object())
         .count();
     let result = match (findings.len(), is_complete) {
-        (0, true) => paint("No known malware or vulnerabilities", Style::Green),
+        (0, true) => paint(
+            "No known malware or vulnerabilities in the packages",
+            Style::Green,
+        ),
         (0, false) => paint(
             "Nothing was found, but not everything was checked",
             Style::Yellow,
@@ -266,6 +296,7 @@ fn list_gaps(answer: &Value) -> Vec<String> {
         let packages = || describe_packages(action);
         let kind = action["type"].as_str().unwrap_or_default();
         gaps.push(match kind {
+            "analyze-lockfile" if action["ecosystem"] != "pypi" => "A package.json alone does not tell what gets installed. Scan its lockfile.".to_owned(),
             "analyze-lockfile" => "The file seems to name only the direct dependencies. Scan a lockfile, or a requirements.txt made by `uv export` or pip-compile.".to_owned(),
             "confirm-packages" => format!("The registry does not confirm {}. Check the names before you install them.", packages()),
             "confirm-sources" => format!("Not from the public registry, so nothing is known: {}", packages()),
@@ -306,8 +337,19 @@ fn list_advice(answer: &Value) -> Vec<String> {
                 .iter()
                 .find_map(|name| action[*name].as_str());
             let target = target.map_or(String::new(), |it| format!(", use {}", to_line(it)));
+            let ids: Vec<_> = list(&action["advisoryIds"])
+                .iter()
+                .filter_map(Value::as_str)
+                .map(to_line)
+                .collect();
+            let problem = if ids.is_empty() {
+                "is outdated or not fixed to a safe version".to_owned()
+            } else {
+                let severity = to_line(action["severity"].as_str().unwrap_or("UNKNOWN"));
+                format!("has known vulnerabilities ({severity}: {})", join(&ids))
+            };
             advice.push(format!(
-                "{} is outdated or not fixed to a safe version{target}",
+                "{} {problem}{target}",
                 describe_declaration(action)
             ));
         }

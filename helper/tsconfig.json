@@ -8,7 +8,7 @@
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true,
     "rootDir": "src",
-    "outDir": "skills/package-scanner-cli/scripts",
+    "outDir": "../skills/package-scanner-cli/scripts",
     "types": ["node"]
   },
   "include": ["src/**/*.ts"]

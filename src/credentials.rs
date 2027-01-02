@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn reads_the_shared_cases() {
         let cases: serde_json::Value =
-            serde_json::from_str(include_str!("../../tests/address-cases.json")).unwrap();
+            serde_json::from_str(include_str!("../tests/address-cases.json")).unwrap();
         let cases = cases.as_array().unwrap();
         assert!(!cases.is_empty());
         for case in cases {

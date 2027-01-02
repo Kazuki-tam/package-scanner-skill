@@ -7,7 +7,7 @@ import { withHttpServer } from "./helpers";
 
 const execFileAsync = promisify(execFile);
 const BUILT_CLI_PATH = new URL(
-  "../skills/package-scanner-cli/scripts/package_scanner.js",
+  "../../skills/package-scanner-cli/scripts/package_scanner.js",
   import.meta.url,
 );
 

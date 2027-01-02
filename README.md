@@ -1,115 +1,153 @@
-# PackageScanner CLI and Skill
+# PackageScanner CLI
 
-This repository has two ways to use PackageScanner from a shell:
+`pkscan` is a command line tool that checks the dependencies of a project for known malware and vulnerabilities
+with [PackageScanner](https://www.package-scanner.dev). It is one program without a runtime, so
+projects of PHP, Python and WordPress need no Node.js for it.
 
-- **[`cli/`](cli/README.md)**: `pkscan`, a command line tool for people and CI, written in Rust.
-  It is not released yet, and can be built from source.
-- **[`skills/package-scanner-cli/`](skills/package-scanner-cli/README.md)**: the skill
-  `package-scanner-cli` for coding agents, which the rest of this page is about.
-
-This skill helps coding agents use the public PackageScanner service to scan npm,
-Composer (PHP) and Python lockfiles, npm manifests and the plugins and themes of
-WordPress sites, search packages for malware
-history, inspect registry metadata signals, check published vulnerabilities, and
-find the npm dependencies that make an install heavy.
-
-## Install with `skills`
-
-You do not need a global install. Run the `skills` CLI from npm with `npx`:
+The package is called `package-scanner-cli`, and its command `pkscan`, which is shorter to type. It is not
+released yet. Until then, build it from a clone of this repository:
 
 ```bash
-# List skills in this repository
-npx skills add Kazuki-tam/package-scanner-cli --list
-
-# Install the PackageScanner skill
-npx skills add Kazuki-tam/package-scanner-cli --skill package-scanner-cli
-
-# Optional: global install
-npx skills add Kazuki-tam/package-scanner-cli --skill package-scanner-cli -g
+cargo install --locked --path .
 ```
 
-## Documentation map
+Coding agents can use the same checks through the [skill](#the-skill-for-coding-agents) in this repository.
 
-| Document                                                                           | Purpose                                                    |
-| ---------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| [cli/README.md](cli/README.md)                                                     | The command line tool: options, exit codes, what it sends  |
-| [LICENSE](LICENSE)                                                                 | Terms of use                                               |
-| [SECURITY.md](SECURITY.md)                                                         | Vulnerability reporting, data handling, boundaries         |
-| [CONTRIBUTING.md](CONTRIBUTING.md)                                                 | How to contribute and what to update when behavior changes |
-| [skills/package-scanner-cli/SKILL.md](skills/package-scanner-cli/SKILL.md)         | Agent activation rules and workflows                       |
-| [skills/package-scanner-cli/README.md](skills/package-scanner-cli/README.md)       | Skill install, runtime model, publish checklist            |
-| [skills/package-scanner-cli/reference.md](skills/package-scanner-cli/reference.md) | HTTP endpoints and portable `curl` / Node snippets         |
-| [skills/package-scanner-cli/examples.md](skills/package-scanner-cli/examples.md)   | Trigger phrases and example agent behavior                 |
+## Scan a project
 
-## Repository layout
+```bash
+pkscan scan
+```
+
+It finds these files in the directory, and sends them to the service:
+
+- `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock` or `bun.lock`, with `package.json`, and `.nvmrc` or `.node-version`
+- `composer.lock`, with `.php-version`
+- `uv.lock`, `poetry.lock` or `requirements.txt`, with `.python-version`
+- `wp-plugins.json`, `wp-themes.json` and `wp-includes/version.php` of a WordPress site
+
+`--dry-run` lists them, and sends nothing. With `--lockfile`, it reads only that file and what belongs
+to it in this list. To scan other files, name them:
+
+| Option                              | What it is for                                                          |
+| ----------------------------------- | ----------------------------------------------------------------------- |
+| `--lockfile <file>`                 | Scan this lockfile, and none that is found. Repeat it for each language |
+| `--package-json <file>`             | Use this one in place of that next to the lockfile                      |
+| `--wordpress-plugins <file>`        | A `wp-plugins.json`, made with `wp plugin list --format=json`           |
+| `--wordpress-themes <file>`         | A `wp-themes.json`, made with `wp theme list --format=json`             |
+| `--dockerfile <file>`               | Checks the versions in it. Sent as it is, so it must hold no secrets    |
+| `--accepted-vulnerabilities <file>` | The list of vulnerabilities that a person accepted                      |
+| `--fail-on <level>`                 | `low`, `moderate`, `high` (default), `critical`, `malware` or `never`   |
+| `--allow-incomplete`                | Exit with 0, not with 2, when something could not be checked            |
+| `--json`                            | Print the result as JSON, see below                                     |
+
+The private scopes in `.package-scanner.json`, next to the files or in a directory above, are sent
+along, so that the service passes the names of those packages on to nobody.
+
+## Check a package before you install it
+
+```bash
+pkscan check lodash@4.17.20
+pkscan check guzzlehttp/guzzle
+pkscan check requests@2.31.0 --ecosystem pypi
+pkscan check contact-form-7@5.3.1 --ecosystem wordpress-plugins
+```
+
+Without a version, the latest release is checked. Always name the ecosystem for a package of PyPI,
+because npm has other packages with the same names. The name of a package in a private scope of the project
+in this directory is not sent, and the check ends with 2.
+
+## Exit codes
+
+| Code | Meaning                                                              |
+| ---- | -------------------------------------------------------------------- |
+| 0    | Everything was checked, and nothing was found that `--fail-on` names |
+| 1    | Malware, or a vulnerability that `--fail-on` names                   |
+| 2    | The check could not be done, or not everything could be checked      |
+
+What was found and not scanned counts as a gap:
+
+- A second lockfile of the same language, such as a `yarn.lock` next to a `package-lock.json`. A
+  `requirements.txt` next to a `uv.lock` or a `poetry.lock` is taken for an export of it, and is none
+- A lockfile that the service cannot read, such as `bun.lockb` or `Pipfile.lock`
+- A `package.json`, `composer.json`, `pyproject.toml` or `Pipfile` that names dependencies and has no lockfile
+- A WordPress site without the lists of its plugins and themes
+
+To leave something out on purpose, name the files to scan with `--lockfile`.
+
+Packages in a private scope of the project are not looked up, and are no gap. The service lists 20 of
+those from a private registry, so a project with more of them ends with 2 and needs `--allow-incomplete`.
+`--fail-on never` gives 0 for every check that could be done. Other numbers are kept for later.
+
+An outdated version of Node.js, PHP, Python, WordPress or a package manager is shown, also when it has
+known vulnerabilities, and does not change the exit code.
+
+## JSON
+
+`--json` prints one object. Messages go to the standard error, and when the check could not be done, that
+is all there is. `scan` gives:
+
+| Field           | Meaning                                                                   |
+| --------------- | ------------------------------------------------------------------------- |
+| `schemaVersion` | `1`. Raised when a field goes away or changes, not when one is added      |
+| `outcome`       | `passed`, `failed` or `incomplete`, as the exit code                      |
+| `verdict`       | `malicious`, `vulnerable`, `incomplete`, `review` or `clear`              |
+| `isComplete`    | Whether everything was checked, apart from packages in a private scope    |
+| `files`         | The files that were scanned, each with `kind` and `path`                  |
+| `skippedFiles`  | Files that were found and not scanned, each with `path` and `reason`      |
+| `report`        | The answer of the service as it is, with the packages that have a finding |
+
+`check` gives `schemaVersion`, `outcome`, `isComplete`, `name`, `version`, `ecosystem`, and the answers
+of the service as `malware`, `otherMalware` (releases other than the checked one) and `vulnerabilities`.
+
+## What is sent
+
+- Only files with the names above. Others, such as `.npmrc` and `.env`, are refused, and so is a link
+  to a file with another name.
+- User names, passwords and queries are taken out of the addresses in `package.json` and the lockfiles.
+- The service keeps no report of a scan. There is no telemetry.
+- The files go over HTTPS to `www.package-scanner.dev` alone, and no redirect is followed.
+- All files together can have 4.5 MB.
+
+`HTTPS_PROXY` and `NO_PROXY` are respected. Name `www.package-scanner.dev` or `.package-scanner.dev` in
+`NO_PROXY`, and separate its entries with commas alone. Behind a proxy with a certificate of its own, name its
+file in `SSL_CERT_FILE`.
+
+## The skill for coding agents
+
+The skill `package-scanner-cli` tells coding agents how to use PackageScanner: to scan a project, look a
+package up before they install it, and find the npm dependencies that make an install heavy. It does
+not need `pkscan` yet.
+
+```bash
+npx skills add Kazuki-tam/package-scanner-cli --skill package-scanner-cli
+```
+
+Add `-g` to install it for all projects. Its [README](skills/package-scanner-cli/README.md) says more.
+
+## Development
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo llvm-cov --fail-under-lines 90 --fail-under-functions 90 --fail-under-regions 90
+```
+
+The last one runs the tests, and fails below 90% coverage, as CI does. It needs
+`rustup component add llvm-tools` and `cargo install --locked cargo-llvm-cov@0.9.4` once.
+
+The tests need no network. The workflow `live-check.yml` runs the tool against the real service.
 
 ```text
-LICENSE
-package.json
-pnpm-lock.yaml
-tsconfig.json
-cli/
-└── … Rust sources of the command line tool
-src/
-└── … TypeScript sources (compiled to the skill helper)
-skills/
-└── package-scanner-cli/
-    ├── SKILL.md
-    ├── README.md
-    ├── examples.md
-    ├── reference.md
-    └── scripts/
-        └── package_scanner.js   # entry; other .js chunks may be emitted by tsc
+src/       The sources of pkscan
+tests/     Tests that run the program against a server on the same machine
+skills/    The skill, as agents install it
+helper/    The Node.js helper of the skill, in TypeScript. pkscan replaces it with the first release
 ```
 
-## Notes
-
-- The published skill is portable: it sends lockfiles directly with `curl`,
-  together with `package.json`, a Dockerfile or a version file when the declared
-  versions of Node.js, PHP, Python, WordPress and the package manager should be checked, and with a
-  list of [accepted vulnerabilities](skills/package-scanner-cli/reference.md#accepted-vulnerabilities)
-  when the project has one. It can use
-  raw HTTP calls for the rest when the helper script is not available at a
-  repo-relative path.
-- TypeScript source lives under `src/`, outside the published skill directory
-  root that users copy.
-- The distributed helper is built into `skills/package-scanner-cli/scripts/`.
-  Run `pnpm build` after changing `src/`; it clears old generated `.js` files
-  first.
-- PackageScanner itself supports scanning uploaded manifests and lockfiles,
-  package search, and report sharing through its web flow and related
-  integrations.
-
-## Security
-
-Summary: the helper uses only Node.js stdlib; full scans upload selected files
-you pass to the public API. The helper only accepts `package.json` for
-`--package-json` and `package-lock.json` / `pnpm-lock.yaml` / `yarn.lock` /
-`bun.lock` / `composer.lock` / `uv.lock` / `poetry.lock` / `requirements.txt` for
-`--lockfile`, `composer.lock` for `--composer-lock`, the three files of Python for
-`--python-lock`, `wp-plugins.json` for `--wordpress-plugins` and `wp-themes.json` for
-`--wordpress-themes`, and it rejects `.npmrc`, `auth.json`, `.env*`, and similar
-sensitive filenames. It refuses a symbolic link that leads to a file with another
-name, and a `--base-url` that is not HTTPS (plain HTTP is accepted only for
-localhost). It reads only regular files of at most 12 MB, and
-takes credentials out of the addresses in the lockfiles and `package.json`. Scans with `curl` can also send a Dockerfile, `.nvmrc` or
-`.node-version`, `.php-version`, `.python-version`, `wp-includes/version.php`, and a list of accepted vulnerabilities, without a
-filename check and unchanged. For details and
-how to report vulnerabilities, see [SECURITY.md](SECURITY.md).
-
-The install size check sends no further files. The service looks up the size of
-each scanned package in the public npm registry, by name and version.
-
-## Local validation
-
-```bash
-pnpm install
-pnpm build
-pnpm verify:artifacts
-npx skills add . --skill package-scanner-cli --list
-node skills/package-scanner-cli/scripts/package_scanner.js health
-```
+[CONTRIBUTING.md](CONTRIBUTING.md) tells how to change something, and [SECURITY.md](SECURITY.md) what is sent
+and how to report a vulnerability.
 
 ## License
 
-This project is licensed under the MIT License — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

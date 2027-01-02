@@ -11,8 +11,9 @@ use crate::scopes::read_private_scopes;
 
 /// The service takes 4.5 MB for a whole request.
 pub const MAX_REQUEST_BYTES: usize = 4_500_000;
-/// The first one that exists is taken.
-const NPM_LOCKFILES: [(&str, &str); 5] = [
+/// The first one that exists is taken, as npm prefers its shrinkwrap.
+const NPM_LOCKFILES: [(&str, &str); 6] = [
+    ("npm-shrinkwrap.json", "npm"),
     ("package-lock.json", "npm"),
     ("pnpm-lock.yaml", "pnpm"),
     ("pnpm-lock.yml", "pnpm"),
@@ -22,14 +23,10 @@ const NPM_LOCKFILES: [(&str, &str); 5] = [
 /// The same. A requirements.txt next to one of the others is mostly made from it.
 const PYTHON_LOCKFILES: [&str; 3] = ["uv.lock", "poetry.lock", "requirements.txt"];
 /// Lockfiles that the service cannot read, and what to do about each.
-const UNREADABLE_LOCKFILES: [(&str, &str); 5] = [
+const UNREADABLE_LOCKFILES: [(&str, &str); 4] = [
     (
         "bun.lockb",
         "Run `bun install --save-text-lockfile` for a bun.lock, and delete it",
-    ),
-    (
-        "npm-shrinkwrap.json",
-        "Rename it to package-lock.json to scan it",
     ),
     ("Pipfile.lock", USE_REQUIREMENTS),
     ("pdm.lock", USE_REQUIREMENTS),
@@ -215,9 +212,8 @@ pub fn collect(selection: &Selection) -> Result<Project, String> {
                 ));
             }
             files.push(read_named(path, kind)?);
-            let directory = parent(path);
             for kind in companions(kind) {
-                push_if_exists(&mut files, directory, *kind)?;
+                push_if_exists(&mut files, parent(path), *kind)?;
             }
         }
     }
@@ -236,12 +232,15 @@ pub fn collect(selection: &Selection) -> Result<Project, String> {
         ),
     ] {
         if let Some(path) = path {
+            files.retain(|file| file.kind != kind);
             files.push(read_named(path, kind)?);
         }
     }
 
+    skip_wordpress_lists(&files, &mut skipped);
+
     let manager =
-        find_manager(&files).ok_or_else(|| describe_nothing_found(selection, &files, &skipped))?;
+        find_manager(&files).ok_or_else(|| describe_nothing_found(selection, &skipped))?;
     let size: usize = files.iter().map(|file| file.content.len()).sum();
     if size > MAX_REQUEST_BYTES {
         return Err(format!(
@@ -254,6 +253,37 @@ pub fn collect(selection: &Selection) -> Result<Project, String> {
         files,
         skipped,
     })
+}
+
+/// Most vulnerabilities of a WordPress site are in its plugins, and only their lists tell them.
+fn skip_wordpress_lists(files: &[ProjectFile], skipped: &mut Vec<Skipped>) {
+    let has = |kind| files.iter().any(|file| file.kind == kind);
+    if !has(Kind::WordPressVersion) {
+        return;
+    }
+    for (kind, folder, name, option) in [
+        (
+            Kind::WordPressPlugins,
+            "plugins",
+            "plugin",
+            "--wordpress-plugins",
+        ),
+        (
+            Kind::WordPressThemes,
+            "themes",
+            "theme",
+            "--wordpress-themes",
+        ),
+    ] {
+        if !has(kind) {
+            skipped.push(Skipped {
+                path: Path::new("wp-content").join(folder),
+                reason: format!(
+                    "This is a WordPress site. Pass the list of its {folder} with {option}. Make it outside of the folder of the site: `wp {name} list --format=json > ~/wp-{folder}.json`"
+                ),
+            });
+        }
+    }
 }
 
 /// The files that say more about a lockfile, and are read from next to it.
@@ -279,7 +309,7 @@ fn find_files(
     }
 
     for (name, advice) in UNREADABLE_LOCKFILES {
-        let path = directory.join(name);
+        let path = join(directory, name);
         if is_there(&path) {
             skipped.push(Skipped {
                 path,
@@ -296,20 +326,20 @@ fn find_files(
     for kind in companions(Kind::Lockfile) {
         push_if_exists(files, directory, *kind)?;
     }
-    if npm.is_empty()
-        && let Some(manifest) = files.iter().find(|file| file.kind == Kind::PackageJson)
-        && has_dependencies(&manifest.content)
-    {
-        skipped.push(Skipped {
-            path: manifest.path.clone(),
-            reason: "It names dependencies, but without a lockfile nothing tells which releases get installed. Make one, for example with `npm install --package-lock-only`".to_owned(),
+    if npm.is_empty() {
+        skip_manifest(directory, "package.json", skipped)?;
+        // The service would miss the lockfile of one that needs none.
+        files.retain(|file| {
+            file.kind != Kind::PackageJson || has_dependencies("package.json", &file.content)
         });
     }
 
-    let composer = directory.join("composer.lock");
+    let composer = join(directory, "composer.lock");
     if is_there(&composer) {
         files.push(read_found(&composer, Kind::ComposerLock)?);
         push_if_exists(files, directory, Kind::PhpVersion)?;
+    } else {
+        skip_manifest(directory, "composer.json", skipped)?;
     }
 
     let python = find_existing(directory, PYTHON_LOCKFILES);
@@ -329,15 +359,34 @@ fn find_files(
             .filter(|path| !is_requirements_file(&file_name(path)))
             .collect();
         skip_others(&locks, skipped);
+    } else if !is_there(&join(directory, "Pipfile.lock")) {
+        for name in ["pyproject.toml", "Pipfile"] {
+            skip_manifest(directory, name, skipped)?;
+        }
     }
 
+    for kind in [Kind::WordPressPlugins, Kind::WordPressThemes] {
+        push_if_exists(files, directory, kind)?;
+    }
     push_if_exists(files, directory, Kind::WordPressVersion)
+}
+
+/// Without a lockfile, nothing tells which releases get installed.
+fn skip_manifest(directory: &Path, name: &str, skipped: &mut Vec<Skipped>) -> Result<(), String> {
+    let path = join(directory, name);
+    if is_there(&path) && has_dependencies(name, &read_text(&path)?) {
+        skipped.push(Skipped {
+            path,
+            reason: "It names dependencies, but there is no lockfile that tells their releases. Make one with its package manager".to_owned(),
+        });
+    }
+    Ok(())
 }
 
 fn find_existing<'a>(directory: &Path, names: impl IntoIterator<Item = &'a str>) -> Vec<PathBuf> {
     names
         .into_iter()
-        .map(|name| directory.join(name))
+        .map(|name| join(directory, name))
         .filter(|path| is_there(path))
         .collect()
 }
@@ -367,16 +416,45 @@ pub fn is_there(path: &Path) -> bool {
     })
 }
 
-/// Whether a package.json names packages that get installed for the project itself.
-fn has_dependencies(content: &str) -> bool {
+/// Whether a manifest names packages that get installed for the project itself.
+fn has_dependencies(name: &str, content: &str) -> bool {
+    let sections: &[&str] = match name {
+        "package.json" => &["dependencies", "devDependencies", "optionalDependencies"],
+        "composer.json" => &["require", "require-dev"],
+        _ => return has_toml_dependencies(content),
+    };
     let manifest: Value = serde_json::from_str(content).unwrap_or_default();
-    ["dependencies", "devDependencies", "optionalDependencies"]
+    sections
         .iter()
-        .any(|section| {
-            manifest[*section]
-                .as_object()
-                .is_some_and(|packages| !packages.is_empty())
-        })
+        .filter_map(|section| manifest[*section].as_object())
+        .flat_map(|packages| packages.keys())
+        // Composer also names PHP and its extensions there, which have no vendor.
+        .any(|package| name != "composer.json" || package.contains('/'))
+}
+
+/// Looks for the sections of a pyproject.toml or a Pipfile that name packages, and have an entry.
+/// Many projects have a pyproject.toml for the settings of their tools alone.
+fn has_toml_dependencies(content: &str) -> bool {
+    let mut is_list = false;
+    content.lines().map(str::trim).any(|line| {
+        if line.is_empty() || line.starts_with('#') {
+            return false;
+        }
+        if let Some(header) = line.strip_prefix('[') {
+            let header = header.split(']').next().unwrap_or_default();
+            is_list = matches!(
+                header,
+                "packages" | "dev-packages" | "dependency-groups" | "project.optional-dependencies"
+            ) || (header.starts_with("tool.poetry.") && header.ends_with("dependencies"));
+            return false;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            return false;
+        };
+        let (key, value) = (key.trim(), value.trim());
+        let is_entry = is_list && key != "python";
+        (is_entry || key == "dependencies") && value.replace(' ', "") != "[]"
+    })
 }
 
 fn push_if_exists(
@@ -389,12 +467,14 @@ fn push_if_exists(
         Kind::NodeVersion => &[".nvmrc", ".node-version"],
         Kind::PhpVersion => &[".php-version"],
         Kind::PythonVersion => &[".python-version"],
+        Kind::WordPressPlugins => &["wp-plugins.json"],
+        Kind::WordPressThemes => &["wp-themes.json"],
         Kind::WordPressVersion => &["wp-includes/version.php"],
         _ => &[],
     };
     if let Some(path) = names
         .iter()
-        .map(|name| directory.join(name))
+        .map(|name| join(directory, name))
         .find(|path| is_there(path))
     {
         let file = read_file(&path, kind)?;
@@ -446,7 +526,7 @@ fn read_file(path: &Path, kind: Kind) -> Result<ProjectFile, String> {
     }
     let real_path = fs::canonicalize(path).map_err(|error| describe_read_error(path, &error))?;
     let real_name = file_name(&real_path);
-    if real_name != name {
+    if !kind.accepts(&real_name) {
         return Err(format!(
             "Refusing to send {}, a link to a file with another name: {real_name}",
             path.display()
@@ -486,18 +566,26 @@ pub fn read_text(path: &Path) -> Result<String, String> {
             path.display()
         ));
     }
-    // PowerShell on Windows can write the output of a command in UTF-16. Its mark tells.
-    if let Some(rest) = bytes.strip_prefix(&[0xff, 0xfe]) {
-        let units: Vec<u16> = rest
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| u16::from_le_bytes(*pair))
-            .collect();
-        return Ok(String::from_utf16_lossy(&units));
+    let text = decode(&bytes);
+    // Such as UTF-16 without a mark, in which no credentials would be found.
+    if text.contains('\0') {
+        return Err(format!("Not a text file in UTF-8: {}", path.display()));
     }
-    let bytes = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes);
-    Ok(String::from_utf8_lossy(bytes).into_owned())
+    Ok(text)
+}
+
+/// PowerShell on Windows can write the output of a command in UTF-16. Its mark tells.
+fn decode(bytes: &[u8]) -> String {
+    let decode_utf16 = |bytes: &[u8], read: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = bytes.as_chunks().0.iter().map(|pair| read(*pair)).collect();
+        String::from_utf16_lossy(&units)
+    };
+    match bytes {
+        [0xff, 0xfe, rest @ ..] => decode_utf16(rest, u16::from_le_bytes),
+        [0xfe, 0xff, rest @ ..] => decode_utf16(rest, u16::from_be_bytes),
+        [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
+    }
 }
 
 fn describe_read_error(path: &Path, error: &std::io::Error) -> String {
@@ -555,25 +643,10 @@ fn find_manager(files: &[ProjectFile]) -> Option<String> {
         .map(|kind| kind.field().to_owned())
 }
 
-fn describe_nothing_found(
-    selection: &Selection,
-    files: &[ProjectFile],
-    skipped: &[Skipped],
-) -> String {
+fn describe_nothing_found(selection: &Selection, skipped: &[Skipped]) -> String {
     let directory = selection.directory.display();
-    let has = |kind| files.iter().any(|file| file.kind == kind);
     if let Some(Skipped { path, reason }) = skipped.first() {
         return format!("Nothing to scan. {}: {reason}.", path.display());
-    }
-    if has(Kind::PackageJson) {
-        return format!(
-            "No lockfile found in {directory}. A package.json alone does not tell what gets installed. Make a lockfile, for example with `npm install --package-lock-only`."
-        );
-    }
-    if has(Kind::WordPressVersion) {
-        return format!(
-            "{directory} looks like a WordPress site. Most vulnerabilities are in plugins, so pass the lists of WP-CLI with --wordpress-plugins and --wordpress-themes. Make them outside of the folder of the site: `wp plugin list --format=json > ~/wp-plugins.json` and `wp theme list --format=json > ~/wp-themes.json`."
-        );
     }
     format!("No lockfile found in {directory}. Name one with --lockfile, or another directory.")
 }
@@ -584,9 +657,54 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// Without a `./` in front, which nobody typed.
+fn join(directory: &Path, name: &str) -> PathBuf {
+    if directory == Path::new(".") {
+        PathBuf::from(name)
+    } else {
+        directory.join(name)
+    }
+}
+
 fn parent(path: &Path) -> &Path {
     match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::has_dependencies;
+
+    #[test]
+    fn knows_a_manifest_that_names_dependencies() {
+        for (name, content, expected) in [
+            ("package.json", r#"{"devDependencies":{"vite":"^8"}}"#, true),
+            ("package.json", r#"{"dependencies":{}}"#, false),
+            ("composer.json", r#"{"require-dev":{"a/b":"1"}}"#, true),
+            ("composer.json", r#"{"require":{"php":"^8"}}"#, false),
+            ("Pipfile", "[packages]\nrequests = \"*\"", true),
+            (
+                "Pipfile",
+                "[packages]\n\n[requires]\npython_version = \"3.14\"",
+                false,
+            ),
+            ("pyproject.toml", "[project]\ndependencies = [\"a\"]", true),
+            ("pyproject.toml", "[project]\ndependencies = [ ]", false),
+            ("pyproject.toml", "[dependency-groups]\ndev = [\"a\"]", true),
+            (
+                "pyproject.toml",
+                "[tool.poetry.dependencies]\npython = \"^3.14\"\n# a\n[tool.ruff]\nfix = true",
+                false,
+            ),
+            (
+                "pyproject.toml",
+                "[tool.poetry.group.dev.dependencies]\na = \"1\"",
+                true,
+            ),
+        ] {
+            assert_eq!(has_dependencies(name, content), expected, "{content}");
+        }
     }
 }

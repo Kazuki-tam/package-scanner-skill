@@ -156,7 +156,10 @@ fn sends_what_it_finds_without_credentials() {
     let request = requests.recv().unwrap();
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    assert!(stdout(&output).contains("No known malware or vulnerabilities. 1 package scanned."));
+    assert!(
+        stdout(&output)
+            .contains("No known malware or vulnerabilities in the packages. 1 package scanned.")
+    );
     assert!(
         request
             .line
@@ -250,6 +253,17 @@ fn does_not_read_a_gap_as_a_clean_result() {
             0,
         ),
         (json!([{"name": "@acme/app"}]), 30, 2),
+        // A tampered lockfile can name any file of the registry so.
+        (
+            json!([{"name": "@acme/app", "source": "registry.npmjs.org/evil/-/evil-1.0.0.tgz"}]),
+            1,
+            2,
+        ),
+        (
+            json!([{"name": "@acme/app", "source": "npm.acme.example"}]),
+            1,
+            0,
+        ),
         (json!([{"name": "@acme-other/app"}]), 1, 2),
         (json!([{"name": "acme-app"}]), 1, 2),
     ] {
@@ -281,10 +295,16 @@ fn does_not_read_a_gap_as_a_clean_result() {
     without_list.as_object_mut().unwrap().remove("malware");
     let mut miscounted = clean(&["npm", "composer"]);
     miscounted["summary"]["vulnerabilityCount"] = json!(2);
+    let mut uncounted = clean(&["npm", "composer"]);
+    uncounted["summary"]["malwareCount"] = json!(1);
+    let mut contradicting = clean(&["npm", "composer"]);
+    contradicting["assessment"]["verdict"] = json!("malicious");
     for (status, answer) in [
         (200, clean(&["npm"])),
         (200, without_list),
         (200, miscounted),
+        (200, uncounted),
+        (200, contradicting),
         (200, json!("text")),
         (302, clean(&["npm", "composer"])),
         (
@@ -318,7 +338,9 @@ fn puts_gaps_and_advice_into_words() {
         {"type": "review-package", "name": "odd", "version": "1.0.0", "signals": ["install-script"]},
         {"type": "update-node", "value": "18", "source": ".nvmrc", "safeRange": ">=24"},
         {"type": "update-wordpress", "value": "6.0", "targetVersion": "7.0"},
-        {"type": "update-package-manager", "name": "pnpm", "value": "8", "field": "packageManager"},
+        {"type": "analyze-lockfile"},
+        {"type": "update-package-manager", "name": "pnpm", "value": "8", "field": "packageManager",
+            "severity": "CRITICAL", "advisoryIds": ["GHSA-9"], "targetVersion": "11.0.0"},
     ]});
     let folder = Folder::new(&[LOCKFILE]);
     let (url, _requests) = serve(vec![(200, answer)]);
@@ -337,7 +359,8 @@ fn puts_gaps_and_advice_into_words() {
         "  - odd 1.0.0 (npm): install script\n",
         "  - Node.js 18 (.nvmrc) is outdated or not fixed to a safe version, use >=24\n",
         "  - WordPress 6.0 is outdated or not fixed to a safe version, use 7.0\n",
-        "  - pnpm 8 (packageManager) is outdated",
+        "  - A package.json alone does not tell what gets installed.",
+        "  - pnpm 8 (packageManager) has known vulnerabilities (CRITICAL: GHSA-9), use 11.0.0\n",
         "  - The acceptance of GHSA-2 has expired",
         "  - The acceptance of GHSA-3 matches no finding",
         "not everything was checked. 3 packages scanned, 1 vulnerability accepted.\n",
@@ -361,11 +384,16 @@ fn sends_the_files_that_options_name() {
         ),
     ]);
     // As PowerShell writes it.
-    let list: Vec<u8> = "\u{feff}[{\"name\":\"form\"}]"
-        .encode_utf16()
-        .flat_map(u16::to_le_bytes)
-        .collect();
+    let encode = |text: &str, write: fn(u16) -> [u8; 2]| -> Vec<u8> {
+        format!("\u{feff}{text}")
+            .encode_utf16()
+            .flat_map(write)
+            .collect()
+    };
+    let list = encode(r#"[{"name":"form"}]"#, u16::to_le_bytes);
     fs::write(folder.0.join("wp-themes.json"), list).unwrap();
+    let lock = encode("url = https://user:secret@x.example/", u16::to_be_bytes);
+    fs::write(folder.0.join("poetry.lock"), lock).unwrap();
 
     let (url, requests) = serve(vec![(200, clean(&["npm", "pypi", "wordpress-themes"]))]);
     let arguments = [
@@ -385,6 +413,7 @@ fn sends_the_files_that_options_name() {
         "FROM node:24",
         "GHSA-1",
         r#"[{"name":"form"}]"#,
+        "url = https://x.example/",
     ] {
         assert!(request.body.contains(expected), "{expected}");
     }
@@ -440,6 +469,7 @@ fn refuses_files_that_it_must_not_send() {
         ("manifest/package.json", "{}"),
         ("two/yarn.lock", "a"),
         ("object.json", "{}"),
+        ("binary/yarn.lock", "h\0t\0t\0p\0"),
         ("large/yarn.lock", &"a".repeat(4_500_001)),
         ("together/yarn.lock", &"a".repeat(2_500_000)),
         ("together/composer.lock", &"a".repeat(2_500_000)),
@@ -474,13 +504,14 @@ fn refuses_files_that_it_must_not_send() {
             vec!["--lockfile", "two/yarn.lock", "--lockfile", LOCKFILE.0],
             "Two lockfiles are of the same kind",
         ),
+        (vec!["binary"], "Not a text file"),
         (vec!["large"], "larger than the limit"),
         (vec!["together"], "larger than the limit"),
         (vec!["folder"], "Not a regular file"),
         (vec!["broken"], "not valid JSON"),
         (vec!["empty"], "The file is empty"),
         (vec!["scopes"], "privateScopes must be"),
-        (vec!["manifest"], "A package.json alone"),
+        (vec!["manifest"], "No lockfile found in manifest"),
         (vec!["nowhere"], "Not a directory"),
     ] {
         let arguments = [vec!["scan"], arguments].concat();
@@ -496,7 +527,7 @@ fn refuses_a_link_to_another_file() {
     for (target, message) in [
         (".npmrc", "a link to a file with another name: .npmrc"),
         // Something is there, so it must not look like a project without this file.
-        ("missing", "Could not read ./composer.lock"),
+        ("missing", "Could not read composer.lock"),
     ] {
         let folder = Folder::new(&[LOCKFILE, (".npmrc", "secret")]);
         std::os::unix::fs::symlink(target, folder.0.join("composer.lock")).unwrap();
@@ -537,11 +568,7 @@ fn names_the_lockfiles_that_it_leaves_out() {
     for (files, ecosystems, left_out) in [
         // Nothing of npm is checked here, so the result of Composer must not stand for it.
         (
-            vec![
-                ("composer.lock", "{}"),
-                ("bun.lockb", "a"),
-                ("package.json", "{}"),
-            ],
+            vec![("composer.lock", "{}"), ("bun.lockb", "a")],
             vec!["composer"],
             Some("bun install --save-text-lockfile"),
         ),
@@ -560,6 +587,58 @@ fn names_the_lockfiles_that_it_leaves_out() {
             vec!["pypi"],
             Some("uv.lock is there too"),
         ),
+        (
+            vec![
+                LOCKFILE,
+                ("composer.json", r#"{"require":{"php":">=8","a/b":"1"}}"#),
+            ],
+            vec!["npm"],
+            Some("composer.json was not scanned: It names dependencies"),
+        ),
+        (
+            vec![
+                LOCKFILE,
+                ("pyproject.toml", "[project]\ndependencies = [\n  \"a\",\n]"),
+            ],
+            vec!["npm"],
+            Some("pyproject.toml was not scanned: It names dependencies"),
+        ),
+        (
+            vec![LOCKFILE, ("wp-includes/version.php", "<?php")],
+            vec!["npm"],
+            Some("plugins was not scanned: This is a WordPress site"),
+        ),
+        (
+            vec![
+                ("wp-includes/version.php", "<?php"),
+                ("wp-plugins.json", "[]"),
+                ("wp-themes.json", "[]"),
+            ],
+            vec!["wordpress-plugins", "wordpress-themes"],
+            None,
+        ),
+        (vec![("npm-shrinkwrap.json", "{}")], vec!["npm"], None),
+        (
+            vec![
+                ("composer.lock", "{}"),
+                ("package.json", r#"{"private":true}"#),
+            ],
+            vec!["composer"],
+            None,
+        ),
+        // These name no dependencies.
+        (
+            vec![
+                LOCKFILE,
+                (
+                    "composer.json",
+                    r#"{"require":{"php":">=8","ext-json":"*"}}"#,
+                ),
+                ("pyproject.toml", "[tool.ruff]\nline-length = 100"),
+            ],
+            vec!["npm"],
+            None,
+        ),
         (vec![LOCKFILE, MANIFEST], vec!["npm"], None),
         // Mostly made from the other one.
         (
@@ -569,10 +648,13 @@ fn names_the_lockfiles_that_it_leaves_out() {
         ),
     ] {
         let folder = Folder::new(&files);
-        let (url, _requests) = serve(vec![(200, clean(&ecosystems))]);
+        let (url, requests) = serve(vec![(200, clean(&ecosystems))]);
         let output = run(&folder.0, &url, &["scan"]);
         let code = if left_out.is_some() { 2 } else { 0 };
         assert_eq!(output.status.code(), Some(code), "{files:?}");
+        // The service would answer that its lockfile is missing.
+        let body = requests.recv().unwrap().body;
+        assert!(!body.contains("private"), "{body}");
         assert!(
             stderr(&output).contains(left_out.unwrap_or("Checking")),
             "{}",
@@ -581,11 +663,11 @@ fn names_the_lockfiles_that_it_leaves_out() {
     }
 
     for (file, message) in [
-        (("bun.lockb", "a"), "Nothing to scan. ./bun.lockb: "),
-        (MANIFEST, "Nothing to scan. ./package.json: "),
+        (("bun.lockb", "a"), "Nothing to scan. bun.lockb: "),
+        (MANIFEST, "Nothing to scan. package.json: "),
         (
             ("wp-includes/version.php", "<?php"),
-            "looks like a WordPress site",
+            "Pass the list of its plugins with --wordpress-plugins",
         ),
         (("README.md", "a"), "No lockfile found in ."),
     ] {
@@ -651,10 +733,24 @@ fn checks_the_release_that_a_package_leads_to() {
 
     let unresolved =
         json!({"name": "app", "version": null, "status": "version-unresolved", "hits": []});
-    let (url, _requests) = serve(vec![(200, unresolved), (200, unlisted)]);
-    let output = run(&folder.0, &url, &["check", "app@nope"]);
+    let elsewhere = json!({"hits": [{"version": "1.0.0"}, {"version": "1.0.1"}]});
+    let (url, _requests) = serve(vec![
+        (200, unresolved.clone()),
+        (200, unlisted),
+        (200, elsewhere.clone()),
+    ]);
+    let output = run(&folder.0, &url, &["check", "app@next"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(stdout(&output).contains("There is no such release"));
+    assert!(stdout(&output).contains("2 other releases of this package are malware: 1.0.0, 1.0.1"));
+
+    // Taken down altogether, so that no release is left, or not the one that is named.
+    for package in ["app", "app@1.0.0"] {
+        let (url, _requests) = serve(vec![(200, unresolved.clone()), (200, elsewhere.clone())]);
+        let output = run(&folder.0, &url, &["check", package]);
+        assert_eq!(output.status.code(), Some(1), "{package}");
+        assert!(stdout(&output).contains("MALWARE  app 1.0.0 (npm)"));
+    }
 }
 
 #[test]

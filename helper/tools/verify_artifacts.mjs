@@ -32,7 +32,7 @@ const scriptsStatus = read("git", [
   "status",
   "--porcelain",
   "--",
-  "skills/package-scanner-cli/scripts/",
+  "../skills/package-scanner-cli/scripts/",
 ]);
 
 if (scriptsStatus.length > 0) {

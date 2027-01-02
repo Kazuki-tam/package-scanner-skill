@@ -40,17 +40,20 @@ pub fn run(options: &CheckOptions, connection: &Connection) -> Result<Outcome, S
     // The release that the version leads to, so that both answers are about the same one.
     let release = vulnerabilities["version"].as_str().filter(|_| is_resolved);
 
+    // A release that was taken down leads nowhere, but the list of malware still has it.
+    let checked = release.or(version);
     let malware = if is_wordpress {
         Value::Null
     } else {
-        ask("/malware-db/search", release)?
+        ask("/malware-db/search", checked)?
     };
     let malware_hits = match &malware {
         Value::Null => &[],
         answer => read_list(answer, "hits")?,
     };
-    // Somebody who names no version may get another release than the latest one.
-    let others = if version.is_none() && release.is_some() && malware_hits.is_empty() {
+    // Somebody who names no exact version may get another release.
+    let is_exact = version.is_some() && is_resolved;
+    let others = if !is_wordpress && !is_exact && checked.is_some() && malware_hits.is_empty() {
         ask("/malware-db/search", None)?
     } else {
         Value::Null

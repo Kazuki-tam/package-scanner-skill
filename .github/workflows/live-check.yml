@@ -140,7 +140,6 @@ jobs:
           persist-credentials: false
 
       - name: Build
-        working-directory: cli
         run: |
           cargo build --locked
           echo "$PWD/target/debug" >> "$GITHUB_PATH"

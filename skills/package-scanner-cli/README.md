@@ -8,7 +8,7 @@
 - Works in agents that can run shell commands
 - Easy to publish and install with `npx skills add`
 - The published skill directory contains only the files needed at runtime
-- TypeScript source lives in the repository under `src/` while users run the prebuilt JavaScript helper under `scripts/`
+- TypeScript source lives in the repository under `helper/src/` while users run the prebuilt JavaScript helper under `scripts/`
 - Portable after installation because the skill can fall back to raw HTTP when the helper is not on disk in the current workspace
 
 ## Install
@@ -41,7 +41,7 @@ npx skills add . --skill package-scanner-cli --list
 
 ## Runtime model
 
-- `src/` in the repository is the source of truth; `pnpm build` compiles it into `scripts/*.js`.
+- `helper/src/` in the repository is the source of truth; `pnpm build` in `helper/` compiles it into `scripts/*.js`.
 - `scripts/package_scanner.js` is the CLI entry point. TypeScript may emit additional `scripts/*.js` modules; keep them together when copying or packaging the skill.
 - In arbitrary workspaces, `SKILL.md` and `reference.md` send lockfiles directly with `curl`, alone or with `composer.lock`, a file of Python (`uv.lock`, `poetry.lock` or `requirements.txt`), the lists of WordPress plugins and themes, `package.json`, a Dockerfile, `.nvmrc` or `.node-version`, `.php-version`, `.python-version`, `wp-includes/version.php`, and a list of accepted vulnerabilities. For the metadata check, and for `package.json` without a lockfile, they fall back to inline Node.js when the helper is not present next to the agent.
 
@@ -75,22 +75,14 @@ node skills/package-scanner-cli/scripts/package_scanner.js --help
 Layout of this repository (skill files live under `skills/package-scanner-cli/`):
 
 ```text
-package-scanner-cli/
-├── LICENSE
-├── package.json
-├── pnpm-lock.yaml
-├── tsconfig.json
-├── src/
-│   └── …
-└── skills/
-    └── package-scanner-cli/
-        ├── SKILL.md
-        ├── README.md
-        ├── examples.md
-        ├── reference.md
-        └── scripts/
-            └── package_scanner.js
-            … (and any other emitted .js from tsc)
+skills/package-scanner-cli/
+├── SKILL.md
+├── README.md
+├── examples.md
+├── reference.md
+└── scripts/
+    └── package_scanner.js
+    … (and any other emitted .js from tsc)
 ```
 
 ## Security notes
@@ -112,5 +104,5 @@ package-scanner-cli/
 - Push this repository to a public GitHub repository
 - Verify discovery with `npx skills add Kazuki-tam/package-scanner-cli --list`
 - Verify targeted install with `npx skills add Kazuki-tam/package-scanner-cli --skill package-scanner-cli -y`
-- Run `pnpm build` after changing `src/` and commit all generated files under `scripts/`
+- Run `pnpm build` in `helper/` after changing `helper/src/` and commit all generated files under `scripts/`
 - Keep `SKILL.md` concise and supporting docs one level deep

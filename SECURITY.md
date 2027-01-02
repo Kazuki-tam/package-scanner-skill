@@ -2,7 +2,7 @@
 
 ## Supported scope
 
-This repository is a public `skills` ecosystem repository for the `package-scanner-cli` skill.
+This repository holds `pkscan`, the command line tool of PackageScanner, and the `package-scanner-cli` skill for coding agents.
 
 Security fixes are applied to the latest version on the default branch. Older snapshots or private forks are not guaranteed to receive backports.
 
@@ -10,13 +10,13 @@ Security fixes are applied to the latest version on the default branch. Older sn
 
 - Provides a skill definition for agent-driven PackageScanner usage
 - Provides a small Node.js helper script that sends explicit requests to the public PackageScanner HTTP API
-- Provides `pkscan`, a command line tool in Rust under `cli/`, that sends the files of a project to the same API
+- Provides `pkscan`, a command line tool in Rust, that sends the files of a project to the same API
 - Documents lockfile scans with `curl`, and portable fallback patterns using `curl` or inline Node.js
 
 ## Data handling expectations
 
 - Full scans may upload a selected lockfile of npm, a `composer.lock`, a file of Python (`uv.lock`, `poetry.lock` or `requirements.txt`), the lists of WordPress plugins and themes, or several of them, and optionally `package.json`, a Dockerfile, `.nvmrc` or `.node-version`, `.php-version`, `.python-version`, `wp-includes/version.php`, and a list of accepted vulnerabilities with its reasons to `https://www.package-scanner.dev/api`
-- The command line tool finds the files it sends by fixed names, which `cli/README.md` lists, and `--dry-run` shows them without sending. Anything else, such as a Dockerfile, the lists of WordPress or a list of accepted vulnerabilities, is only sent when it is named. It refuses other file names and links to them, takes credentials out of addresses as the helper does, asks the service to keep no report, and follows no redirect
+- The command line tool finds the files it sends by fixed names, which `README.md` lists, and `--dry-run` shows them without sending. Anything else, such as a Dockerfile or a list of accepted vulnerabilities, is only sent when it is named. It refuses other file names and links to them, and files that are no text in UTF-8 or marked UTF-16, takes credentials out of addresses as the helper does, asks the service to keep no report, and follows no redirect
 - Lockfile scans with `curl` send the selected files, unchanged, to the same service. `curl` does not validate the filename, so the skill tells agents to send only supported lockfiles, the lists of WordPress, `package.json`, a Dockerfile, `.nvmrc` or `.node-version`, `.php-version`, `.python-version`, `wp-includes/version.php`, and the list of accepted vulnerabilities, and to check a Dockerfile for secrets and the lockfiles and `package.json` for credentials in addresses first
 - The helper takes user names, passwords and queries out of the addresses in `package.json`, the lockfiles of npm and Composer and the files of Python before it sends them, because a git dependency or a private index can be named with them. It does not look for secrets anywhere else in these files
 - The lists of WP-CLI hold the names, versions and states of the plugins and themes of a site. The skill tells agents to save them outside of the folder of the site, where visitors could open them, and never to send `wp-config.php`

@@ -1,5 +1,6 @@
 //! Talks to the PackageScanner service.
 
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -7,7 +8,7 @@ use ureq::Agent;
 use ureq::http::{Response, Uri};
 use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, parse_pem};
 
-use crate::files::{MAX_REQUEST_BYTES, Project};
+use crate::files::Project;
 use crate::text::to_line;
 
 pub const DEFAULT_BASE_URL: &str = "https://www.package-scanner.dev/api";
@@ -66,11 +67,6 @@ impl Client {
     /// Sends the files as a form, which takes no space for escaping, and leaves no report behind.
     pub fn analyze(&self, project: &Project) -> Result<Value, RequestError> {
         let (boundary, body) = to_form(project);
-        if body.len() > MAX_REQUEST_BYTES {
-            return Err(RequestError::Failed(
-                "The files are larger than the limit of 4.5 MB together".to_owned(),
-            ));
-        }
         let scopes = project.private_scopes.join(",");
         let mut request = self
             .agent
@@ -93,16 +89,9 @@ impl Client {
 }
 
 fn to_form(project: &Project) -> (String, Vec<u8>) {
-    let contains = |boundary: &str| {
-        project
-            .files
-            .iter()
-            .any(|file| file.content.contains(boundary))
-    };
-    let boundary = (0u64..)
-        .map(|number| format!("package-scanner-form-{number}"))
-        .find(|boundary| !contains(boundary))
-        .expect("a file of limited size cannot hold every number");
+    // Random, so that no file can hold it on purpose.
+    let number = || RandomState::new().build_hasher().finish();
+    let boundary = format!("package-scanner-{:016x}{:016x}", number(), number());
 
     let mut body = Vec::new();
     for file in &project.files {

@@ -367,7 +367,7 @@ fn describe_plan(plan: &Value) -> String {
     }
 }
 
-fn join<T: AsRef<str>>(values: &[T]) -> String {
+pub fn join<T: AsRef<str>>(values: &[T]) -> String {
     let listed: Vec<_> = values
         .iter()
         .take(MAX_LISTED_DETAILS)
