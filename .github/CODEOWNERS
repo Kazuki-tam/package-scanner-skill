@@ -1,0 +1,13 @@
+# Changes to these files need a review of their owner, because they decide what is checked and whether
+# a check passes. The ruleset of main asks for it. The last line that fits a file counts, so keep these
+# below broader ones.
+
+# The private scopes: a name in one is not looked up.
+.package-scanner.json   @Kazuki-tam
+
+# [[deps.ignore]] and deps_fail_on decide whether audit.yml passes, and [action_guard] what an agent may read.
+/shk.toml               @Kazuki-tam
+
+# Without these two, a change could take the check or this list away.
+/.github/CODEOWNERS     @Kazuki-tam
+/.github/workflows/     @Kazuki-tam

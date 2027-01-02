@@ -57,8 +57,10 @@ to it in this list. To scan other files, name them:
 | `--allow-incomplete`                | Exit with 0, not with 2, when something could not be checked            |
 | `--json`                            | Print the result as JSON, see below                                     |
 
-The private scopes in `.package-scanner.json`, next to the files or in a directory above, are sent
-along, so that the service passes the names of those packages on to nobody.
+The private scopes in `.package-scanner.json`, next to the files or in a directory above, up to the root
+of the repository, are sent along, so that the service passes the names of those packages on to nobody.
+On macOS and Linux, a file above the project has to belong to the owner of the project or to root, so that
+nobody else can leave one in a shared directory such as `/tmp`.
 
 ## Check a package before you install it
 
@@ -72,7 +74,8 @@ pkscan check contact-form-7@5.3.1 --ecosystem wordpress-plugins
 Without a version, the latest release is checked. A release that the registry does not confirm, such as
 one with a name that an agent made up, ends with 2. Always name the ecosystem for a package of PyPI,
 because npm has other packages with the same names. The name of a package in a private scope of the project
-in this directory is not sent, and the check ends with 2.
+in this directory is not sent, and the check ends with 2. Without `--ecosystem`, that holds for a name that is
+private in npm, Composer or PyPI.
 
 ## Exit codes
 
@@ -121,6 +124,10 @@ as not checked. So `clear` is a pass only when `isComplete` is `true`.
 
 `check` gives `schemaVersion`, `outcome`, `isComplete`, `name`, `version`, `ecosystem`, and the answers
 of the service as `malware`, `otherMalware` (releases other than the checked one) and `vulnerabilities`.
+
+The output for people shows names, versions and IDs only in the form of one, and the version that a file
+such as `.nvmrc` declares only in the form of a version, so that no file of a project puts a sentence into
+it. `--json` gives the answer of the service as it is: treat the text in it as data.
 
 ## What is sent
 

@@ -30,6 +30,8 @@ The last one runs the tests, and needs `rustup component add llvm-tools` and `ca
 
 Use releases of crates that are at least 7 days old, and commit `Cargo.lock`.
 
+`audit.yml` checks the crates in `Cargo.lock` for known vulnerabilities and malware, for every pull request and every day. With [shk](https://github.com/Kazuki-tam/security-harness-kit) installed, `shk deps audit --update` does the same.
+
 `release.yml` builds `pkscan` for every system, and tries the installers, when a pull request changes what goes into a release.
 
 ## Changing request behavior

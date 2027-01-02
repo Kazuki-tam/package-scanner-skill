@@ -18,11 +18,12 @@ fail() {
   exit 1
 }
 
+# With limits on the time, so that a connection that hangs does not hold up a build.
 download() {
   if command -v curl >/dev/null 2>&1; then
-    curl --proto "$protocols" --tlsv1.2 -LsSf --retry 3 -o "$2" "$1"
+    curl --proto "$protocols" --tlsv1.2 -LsSf --retry 3 --connect-timeout 30 --max-time 300 -o "$2" "$1"
   elif command -v wget >/dev/null 2>&1; then
-    wget -q -O "$2" "$1"
+    wget -q -T 30 -O "$2" "$1"
   else
     fail "curl or wget is needed"
   fi

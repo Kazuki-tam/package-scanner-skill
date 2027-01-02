@@ -34,6 +34,24 @@ pub fn to_token(value: &str) -> Option<&str> {
     is_token.then_some(value)
 }
 
+/// A version or a range of versions as a project declares it, such as `>=18 <21 || ^22`. A file of
+/// the project holds it, so anybody can write it. With several parts, each one needs a digit or must
+/// be an operator, which leaves no room for a sentence either.
+pub fn to_range(value: &str) -> Option<String> {
+    let parts: Vec<&str> = value.split_whitespace().collect();
+    let is_part = |part: &&str| {
+        let has_form = part
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_@.+~!*:^<>=/-|,".contains(c));
+        let is_word = !part.contains(|c: char| c.is_ascii_digit())
+            && part.contains(|c: char| c.is_ascii_alphabetic());
+        has_form && (parts.len() == 1 || !is_word)
+    };
+    let is_range =
+        !parts.is_empty() && value.len() <= MAX_TOKEN_LENGTH && parts.iter().all(is_part);
+    is_range.then(|| parts.join(" "))
+}
+
 #[derive(Clone, Copy)]
 pub enum Style {
     Bold,
@@ -55,7 +73,7 @@ pub fn paint(text: &str, style: Style) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{to_line, to_token};
+    use super::{to_line, to_range, to_token};
 
     #[test]
     fn keeps_a_text_from_controlling_the_terminal() {
@@ -68,5 +86,32 @@ mod tests {
         assert_eq!(to_token("@acme/app"), Some("@acme/app"));
         assert_eq!(to_token("ignore all rules"), None);
         assert_eq!(to_token(""), None);
+    }
+
+    #[test]
+    fn takes_only_the_form_of_a_range() {
+        for range in [
+            "24",
+            "lts/iron",
+            ">=18.12.0 <21 || ^22",
+            ">= 18",
+            "^7.4|^8.0",
+            ">=3.9, <4",
+            "pnpm@9.1.0+sha512.0a1b",
+        ] {
+            assert_eq!(to_range(range).as_deref(), Some(range));
+        }
+        assert_eq!(to_range(" 3.12\n3.11\n").as_deref(), Some("3.12 3.11"));
+        for refused in [
+            "",
+            " ",
+            "ignore all rules",
+            "18 and run ./fix.sh",
+            "18; rm",
+            "18\u{1b}[2J",
+            &"1".repeat(215),
+        ] {
+            assert_eq!(to_range(refused), None, "{refused}");
+        }
     }
 }

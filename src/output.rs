@@ -18,10 +18,9 @@ pub fn print(output: &str) -> Result<(), String> {
 }
 
 pub fn print_json(value: &Value) -> Result<(), String> {
-    write(
-        io::stdout(),
-        &format!("{}\n", escape(&format!("{value:#}"))),
-    )
+    let mut output = escape(&format!("{value:#}"));
+    output.push('\n');
+    write(io::stdout(), &output)
 }
 
 /// JSON may hold characters as they are that control a terminal. They can only be inside of a text.

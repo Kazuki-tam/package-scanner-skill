@@ -125,13 +125,21 @@ pub fn run(options: &CheckOptions, connection: &Connection) -> Result<Outcome, S
     Ok(outcome)
 }
 
-/// The project in this directory can name scopes that nobody else may know of.
+/// The project in this directory can name scopes that nobody else may know of. Without an ecosystem,
+/// the name can be that of a private package of any of them, which the service would look up as one
+/// of npm or Composer.
 fn refuse_private(name: &str, ecosystem: Option<Ecosystem>) -> Result<(), String> {
-    let is_composer = name.contains('/') && !name.starts_with('@');
-    let ecosystem = ecosystem.map_or(if is_composer { "composer" } else { "npm" }, Ecosystem::id);
-    if is_private(name, ecosystem, &read_private_scopes([Path::new(".")])?) {
+    let scopes = read_private_scopes([Path::new(".")])?;
+    let (ecosystems, hint): (&[&str], &str) = match &ecosystem {
+        Some(ecosystem) => (&[ecosystem.id()], ""),
+        None => (
+            &["npm", "composer", "pypi"],
+            ". For a public package with such a name, say where it is from with --ecosystem",
+        ),
+    };
+    if ecosystems.iter().any(|it| is_private(name, it, &scopes)) {
         return Err(format!(
-            "{name} is in a private scope of this project (.package-scanner.json), so its name was not sent, and nothing was checked"
+            "{name} is in a private scope of this project (.package-scanner.json), so its name was not sent, and nothing was checked{hint}"
         ));
     }
     Ok(())
