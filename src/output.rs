@@ -57,6 +57,11 @@ pub fn tell(message: &str) {
     let _ = writeln!(io::stderr(), "{}", to_line(message));
 }
 
+/// Shows an address that this program made, and that is of no use when it is cut off.
+pub fn tell_address(address: &str) {
+    let _ = writeln!(io::stderr(), "{address}");
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};

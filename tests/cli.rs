@@ -1,61 +1,16 @@
 //! Runs the program against a server on this machine that answers as the service does.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, channel};
-use std::thread;
 
 use serde_json::{Value, json};
 
-struct Request {
-    /// The method, the path and the query.
-    line: String,
-    body: String,
-}
-
-/// Gives one answer after the other, and hands over what was asked.
-fn serve(answers: Vec<(u16, Value)>) -> (String, Receiver<Request>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = format!("http://{}/api", listener.local_addr().unwrap());
-    let (sender, requests) = channel();
-    thread::spawn(move || {
-        for (status, answer) in answers {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            let mut length = 0;
-            loop {
-                let mut header = String::new();
-                reader.read_line(&mut header).unwrap();
-                if header.trim().is_empty() {
-                    break;
-                }
-                if let Some(value) = header.to_lowercase().strip_prefix("content-length:") {
-                    length = value.trim().parse().unwrap();
-                }
-            }
-            let mut body = vec![0; length];
-            reader.read_exact(&mut body).unwrap();
-            let body = String::from_utf8(body).unwrap();
-            let answer = answer.to_string();
-            write!(
-                stream,
-                "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nLocation: http://127.0.0.1:1/\r\nConnection: close\r\n\r\n{answer}",
-                answer.len()
-            )
-            .unwrap();
-            if sender.send(Request { line, body }).is_err() {
-                return;
-            }
-        }
-    });
-    (address, requests)
-}
+#[path = "support/server.rs"]
+mod server;
+use server::serve;
 
 struct Folder(PathBuf);
 
@@ -163,10 +118,11 @@ fn sends_what_it_finds_without_credentials() {
     assert!(
         request
             .line
-            .starts_with("POST /api/ci/analyze/raw?manager=npm&storeReport=false&privateScopes=")
+            .starts_with("POST /api/ci/analyze/raw?storeReport=false&manager=npm&privateScopes=")
     );
     assert!(request.line.contains("acme"));
     assert!(!request.body.contains("secret"));
+    assert_eq!(request.authorization, "");
     assert!(request.body.contains("https://x.example/a.tgz\""));
     let fields: Vec<_> = request
         .body
@@ -1030,4 +986,116 @@ fn writes_no_skill_out_of_the_project() {
         .unwrap();
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(stdout(&output).contains("Already up to date: .agents/skills/package-scanner-cli"));
+}
+
+#[test]
+fn keeps_the_login_from_another_server() {
+    let folder = Folder::new(&[]);
+    for arguments in [
+        vec!["login"],
+        vec!["logout"],
+        vec!["whoami"],
+        vec!["projects"],
+        vec!["status", "acme/web"],
+        vec!["init", "acme/web"],
+    ] {
+        let output = run(&folder.0, NOWHERE, &arguments);
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+        assert!(
+            stderr(&output).contains("--base-url does not go with a command that needs a login")
+        );
+    }
+    let output = run(&folder.0, NOWHERE, &["status", "acme"]);
+    assert!(stderr(&output).contains("it must look like team-id/project-id"));
+    let output = run(&folder.0, NOWHERE, &["status"]);
+    assert!(stderr(&output).contains("No .package-scanner.json in this directory names a project"));
+}
+
+/// As in a container. What needs no keychain is tried in the tests of the modules, because a real
+/// one can hold the login of the person who runs them.
+#[cfg(target_os = "linux")]
+#[test]
+fn needs_a_keychain_for_the_login() {
+    let folder = Folder::new(&[LOCKFILE]);
+    // Says nothing about a project that is named in the command.
+    let broken = Folder::new(&[(".package-scanner.json", "{")]);
+    for (folder, arguments, code) in [
+        (&folder, vec!["login"], 2),
+        (&folder, vec!["logout"], 2),
+        (&folder, vec!["whoami"], 3),
+        (&folder, vec!["projects", "--json"], 3),
+        (&folder, vec!["status", "acme/web"], 3),
+        (&broken, vec!["status", "acme/web"], 3),
+        (&folder, vec!["init", "acme/web"], 3),
+        (&folder, vec!["scan", "--save", "--project", "acme/web"], 3),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_pkscan"))
+            .args(&arguments)
+            .current_dir(&folder.0)
+            .env("XDG_STATE_HOME", &folder.0)
+            .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nowhere")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(code), "{arguments:?}");
+        assert!(output.stdout.is_empty());
+        assert!(stderr(&output).contains("in the keychain of the system, which could not be used"));
+    }
+}
+
+#[test]
+fn saves_only_in_a_project_that_is_named_for_the_directory() {
+    let folder = Folder::new(&[
+        (".package-scanner.json", r#"{"project":"acme/web"}"#),
+        LOCKFILE,
+        ("app/package-lock.json", "{}"),
+    ]);
+    let run = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_pkscan"))
+            .args(arguments)
+            .current_dir(&folder.0)
+            .output()
+            .unwrap()
+    };
+    let output = run(&["scan", "--save", "--dry-run"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(
+        stdout(&output)
+            .contains("The scan would be saved in acme/web, as changes that are not merged yet")
+    );
+    let output = run(&[
+        "scan",
+        "--save",
+        "--main",
+        "--dry-run",
+        "--lockfile",
+        "package-lock.json",
+    ]);
+    assert!(stdout(&output).contains("acme/web, as the state of the main branch"));
+
+    // The dry run says so as well when the scan would be refused.
+    fs::write(folder.0.join("yarn.lock"), "").unwrap();
+    let output = run(&["scan", "--save", "--main", "--dry-run"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(stderr(&output).contains("--allow-incomplete"));
+    fs::remove_file(folder.0.join("yarn.lock")).unwrap();
+
+    // In a monorepo, the file above can belong to another app.
+    let output = run(&["scan", "app", "--save", "--dry-run"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("name acme/web in the command"));
+    let output = run(&[
+        "scan",
+        "app",
+        "--save",
+        "--dry-run",
+        "--project",
+        "acme/app",
+    ]);
+    assert!(stdout(&output).contains("saved in acme/app"));
+
+    fs::remove_file(folder.0.join(".package-scanner.json")).unwrap();
+    let output = run(&["scan", "--save", "--dry-run"]);
+    assert!(stderr(&output).contains("Run `pkscan init team-id/project-id` there"));
+    assert_eq!(run(&["scan", "--main"]).status.code(), Some(2));
 }

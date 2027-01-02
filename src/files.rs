@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::credentials::remove_credentials;
-use crate::scopes::read_private_scopes;
+use crate::project_file::read_private_scopes;
 
 /// The service takes 4.5 MB for a whole request.
 pub const MAX_REQUEST_BYTES: usize = 4_500_000;
@@ -179,6 +179,11 @@ pub struct Project {
 }
 
 impl Project {
+    /// Whether a requirements.txt is there that nobody named.
+    pub fn has_guessed(&self) -> bool {
+        self.files.iter().any(|file| file.is_guessed)
+    }
+
     /// Takes out the requirements.txt that nobody named, and returns its path. Returns nothing when
     /// there is none, or no other file to scan.
     pub fn drop_guessed(&mut self) -> Option<PathBuf> {
@@ -698,7 +703,7 @@ fn join(directory: &Path, name: &str) -> PathBuf {
     }
 }
 
-fn parent(path: &Path) -> &Path {
+pub fn parent(path: &Path) -> &Path {
     match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),

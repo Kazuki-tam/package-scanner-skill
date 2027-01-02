@@ -5,6 +5,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use crate::Outcome;
 use crate::findings::Finding;
+use crate::project_file::is_project;
 use crate::request::{Client, DEFAULT_BASE_URL};
 
 /// Check dependencies for known malware and vulnerabilities with PackageScanner
@@ -20,14 +21,27 @@ pub struct Arguments {
 const EXIT_CODES: &str = "Exit codes:
   0  Everything was checked, and nothing was found that --fail-on names
   1  Malware, or a vulnerability that --fail-on names
-  2  The check could not be done, or not everything could be checked";
+  2  The check could not be done, or not everything could be checked
+  3  You have to log in first, with `pkscan login`";
 
 #[derive(Subcommand)]
 pub enum Command {
     /// Scan the lockfiles of a project
-    Scan(ScanOptions),
+    Scan(Box<ScanOptions>),
     /// Check one package, before you install it
     Check(CheckOptions),
+    /// Show the latest saved scan of a project of your team. Needs a login
+    Status(StatusOptions),
+    /// List the projects of your teams. Needs a login
+    Projects(ProjectsOptions),
+    /// Name the project of your team in .package-scanner.json, for `scan --save` and `status`
+    Init(InitOptions),
+    /// Log in to PackageScanner with your browser, to use the projects of your teams
+    Login(LoginOptions),
+    /// End the login on this computer
+    Logout,
+    /// Show who is logged in, and what you allow pkscan
+    Whoami(WhoamiOptions),
     /// Manage the skill that tells coding agents how to use this program
     #[command(subcommand)]
     Skill(SkillCommand),
@@ -80,6 +94,16 @@ pub struct ScanOptions {
     /// The list of vulnerabilities that a person accepted
     #[arg(long, value_name = "FILE")]
     pub accepted_vulnerabilities: Option<PathBuf>,
+    /// Save the scan in the project of your team that .package-scanner.json names. Needs a login
+    #[arg(long)]
+    pub save: bool,
+    /// Save it in this project, such as acme/web
+    #[arg(long, value_name = "TEAM/PROJECT", requires = "save", value_parser = parse_project)]
+    pub project: Option<String>,
+    /// Save it as the state of the main branch. Without it, it counts as one of changes that were not merged yet.
+    /// Refused when something found here cannot be scanned, unless --allow-incomplete is given
+    #[arg(long, requires = "save")]
+    pub main: bool,
     /// List the files that would be sent, and send nothing
     #[arg(long, conflicts_with = "json")]
     pub dry_run: bool,
@@ -97,6 +121,46 @@ pub struct CheckOptions {
     pub ecosystem: Option<Ecosystem>,
     #[command(flatten)]
     pub result: ResultOptions,
+}
+
+#[derive(Args)]
+pub struct StatusOptions {
+    /// Such as acme/web. Without it, the one that .package-scanner.json names
+    #[arg(value_name = "TEAM/PROJECT", value_parser = parse_project)]
+    pub project: Option<String>,
+    #[command(flatten)]
+    pub result: ResultOptions,
+}
+
+#[derive(Args)]
+pub struct InitOptions {
+    /// Such as acme/web. `pkscan projects` lists them
+    #[arg(value_name = "TEAM/PROJECT", value_parser = parse_project)]
+    pub project: String,
+}
+
+#[derive(Args)]
+pub struct ProjectsOptions {
+    /// Print the projects as JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Args)]
+pub struct LoginOptions {
+    /// Also allow pkscan to save scans. Without it, it can only read them
+    #[arg(long)]
+    pub allow_save: bool,
+    /// Wait for your browser at this port, and do not open one. For a computer that you use over SSH
+    #[arg(long, value_parser = clap::value_parser!(u16).range(1024..))]
+    pub port: Option<u16>,
+}
+
+#[derive(Args)]
+pub struct WhoamiOptions {
+    /// Print the account as JSON
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Args)]
@@ -123,6 +187,14 @@ pub struct Connection {
     base_url: String,
 }
 
+fn parse_project(value: &str) -> Result<String, String> {
+    if is_project(value) {
+        Ok(value.to_owned())
+    } else {
+        Err("it must look like team-id/project-id".to_owned())
+    }
+}
+
 impl ResultOptions {
     pub fn judge(&self, findings: &[Finding], is_complete: bool) -> Outcome {
         if findings
@@ -141,6 +213,14 @@ impl ResultOptions {
 impl Connection {
     pub fn open(&self) -> Result<Client, String> {
         Client::new(&self.base_url, Duration::from_secs(self.timeout))
+    }
+
+    /// The login of a person goes to the service alone.
+    pub fn open_for_teams(&self) -> Result<Client, String> {
+        if self.base_url != DEFAULT_BASE_URL {
+            return Err("--base-url does not go with a command that needs a login".to_owned());
+        }
+        self.open()
     }
 }
 

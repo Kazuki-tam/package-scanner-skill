@@ -9,8 +9,9 @@ use crate::findings::{
     read_list,
 };
 use crate::output::{SCHEMA_VERSION, print, print_json};
+use crate::project_file::read_private_scopes;
 use crate::request::{Client, RequestError};
-use crate::scopes::{is_private, read_private_scopes};
+use crate::scopes::is_private;
 use crate::text::{Style, paint, to_line, to_token};
 
 const MAX_LISTED_VERSIONS: usize = 10;

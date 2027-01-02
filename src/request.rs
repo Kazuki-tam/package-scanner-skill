@@ -3,10 +3,12 @@
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::time::Duration;
 
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::Value;
-use ureq::Agent;
 use ureq::http::{Response, Uri};
 use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, parse_pem};
+use ureq::typestate::WithBody;
+use ureq::{Agent, RequestBuilder};
 
 use crate::files::Project;
 use crate::text::to_line;
@@ -14,6 +16,12 @@ use crate::text::to_line;
 pub const DEFAULT_BASE_URL: &str = "https://www.package-scanner.dev/api";
 /// Far more than an answer about the largest lockfile the service takes.
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024 * 1024;
+/// What a value in an address may not have as it is.
+const ENCODED: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
 
 pub struct Client {
     agent: Agent,
@@ -24,15 +32,20 @@ pub struct Client {
 pub enum RequestError {
     /// The service refused the request, with the code of its answer.
     Refused {
+        status: u16,
         code: String,
         message: String,
     },
+    TimedOut,
     Failed(String),
 }
 
 impl std::fmt::Display for RequestError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            RequestError::TimedOut => {
+                formatter.write_str("The request timed out. Try again, or raise --timeout.")
+            }
             RequestError::Refused { message, .. } | RequestError::Failed(message) => {
                 formatter.write_str(message)
             }
@@ -64,28 +77,104 @@ impl Client {
         read_answer(request.header("Accept", "application/json").call())
     }
 
-    /// Sends the files as a form, which takes no space for escaping, and leaves no report behind.
-    pub fn analyze(&self, project: &Project) -> Result<Value, RequestError> {
-        let (boundary, body) = to_form(project);
-        let scopes = project.private_scopes.join(",");
-        let mut request = self
-            .agent
-            .post(format!("{}/ci/analyze/raw", self.base_url))
-            .query("manager", &project.manager)
-            .query("storeReport", "false");
-        if !scopes.is_empty() {
-            request = request.query("privateScopes", &scopes);
+    /// Reads for the person whose access token this is.
+    pub fn get_as(&self, path: &str, access_token: &str) -> Result<Value, RequestError> {
+        read_answer(
+            self.agent
+                .get(self.to_address(path, &[]))
+                .header("Accept", "application/json")
+                .header("Authorization", format!("Bearer {access_token}"))
+                .call(),
+        )
+    }
+
+    /// With a time limit of its own, when it cannot wait for as long as others.
+    pub fn post_form(
+        &self,
+        path: &str,
+        fields: &[(&str, &str)],
+        time_limit: Option<Duration>,
+    ) -> Result<Value, RequestError> {
+        let mut request = self.agent.post(self.to_address(path, &[]));
+        if let Some(time_limit) = time_limit {
+            request = request.config().timeout_global(Some(time_limit)).build();
         }
         read_answer(
             request
                 .header("Accept", "application/json")
-                .header(
-                    "Content-Type",
-                    format!("multipart/form-data; boundary={boundary}"),
-                )
-                .send(&body[..]),
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .send(to_query(fields)),
         )
     }
+
+    /// An address of the service, such as one for the browser of the person.
+    pub fn to_address(&self, path: &str, query: &[(&str, &str)]) -> String {
+        let mut address = format!("{}{path}", self.base_url);
+        if !query.is_empty() {
+            address += &format!("?{}", to_query(query));
+        }
+        address
+    }
+
+    /// Checks the files, and leaves no report behind.
+    pub fn analyze(&self, project: &Project) -> Result<Value, RequestError> {
+        let request = self.agent.post(self.to_address("/ci/analyze/raw", &[]));
+        send_files(request.query("storeReport", "false"), project)
+    }
+
+    /// Checks the files, and saves the report in a project, for the person whose access token this is.
+    pub fn save(
+        &self,
+        project: &Project,
+        target: &SaveTarget,
+        access_token: &str,
+    ) -> Result<Value, RequestError> {
+        let path = format!("/mcp/teams/v1/projects/{}/scans", target.project);
+        let request = self
+            .agent
+            .post(self.to_address(&path, &[]))
+            .header("Authorization", format!("Bearer {access_token}"))
+            .query("isBeforeMerge", target.is_before_merge.to_string());
+        send_files(request, project)
+    }
+}
+
+/// Where a scan is saved.
+#[derive(Debug)]
+pub struct SaveTarget {
+    /// Such as `acme/web`.
+    pub project: String,
+    pub is_before_merge: bool,
+    /// Whether a scan that leaves something out is refused.
+    pub must_be_complete: bool,
+}
+
+/// As a form, which takes no space for escaping.
+fn send_files(request: RequestBuilder<WithBody>, project: &Project) -> Result<Value, RequestError> {
+    let (boundary, body) = to_form(project);
+    let scopes = project.private_scopes.join(",");
+    let mut request = request.query("manager", &project.manager);
+    if !scopes.is_empty() {
+        request = request.query("privateScopes", &scopes);
+    }
+    read_answer(
+        request
+            .header("Accept", "application/json")
+            .header(
+                "Content-Type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .send(&body[..]),
+    )
+}
+
+fn to_query(fields: &[(&str, &str)]) -> String {
+    let encode = |value| utf8_percent_encode(value, ENCODED);
+    let fields: Vec<_> = fields
+        .iter()
+        .map(|(name, value)| format!("{}={}", encode(name), encode(value)))
+        .collect();
+    fields.join("&")
 }
 
 fn to_form(project: &Project) -> (String, Vec<u8>) {
@@ -113,9 +202,7 @@ fn to_form(project: &Project) -> (String, Vec<u8>) {
 fn read_answer(result: Result<Response<ureq::Body>, ureq::Error>) -> Result<Value, RequestError> {
     let fail = |error: ureq::Error| {
         RequestError::Failed(match error {
-            ureq::Error::Timeout(_) => {
-                "The request timed out. Try again, or raise --timeout.".to_owned()
-            }
+            ureq::Error::Timeout(_) => return RequestError::TimedOut,
             ureq::Error::BodyExceedsLimit(_) => {
                 "The answer is larger than the limit of 64 MB".to_owned()
             }
@@ -134,8 +221,10 @@ fn read_answer(result: Result<Response<ureq::Body>, ureq::Error>) -> Result<Valu
 
     if !status.is_success() {
         let answer = answer.unwrap_or_default();
-        let message = answer["message"]
-            .as_str()
+        // The sign-in names its errors as OAuth does.
+        let read =
+            |name: &str, oauth_name: &str| answer[name].as_str().or(answer[oauth_name].as_str());
+        let message = read("message", "error_description")
             .map(to_line)
             .unwrap_or_else(|| to_line(&String::from_utf8_lossy(&bytes)));
         let hint = if answer["retryable"] == true {
@@ -144,12 +233,16 @@ fn read_answer(result: Result<Response<ureq::Body>, ureq::Error>) -> Result<Valu
             ""
         };
         return Err(RequestError::Refused {
-            code: answer["code"].as_str().unwrap_or_default().to_owned(),
+            status: status.as_u16(),
+            code: read("code", "error").unwrap_or_default().to_owned(),
             message: format!(
                 "The service answered with HTTP {}: {message}{hint}",
                 status.as_u16()
             ),
         });
+    }
+    if bytes.is_empty() {
+        return Ok(Value::Null);
     }
     answer.map_err(|_| RequestError::Failed("The answer was not valid JSON".to_owned()))
 }

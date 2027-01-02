@@ -30,15 +30,27 @@ jobs:
       # rustup comes with the runner, and installs the version in rust-toolchain.toml.
       - run: cargo fmt --check
 
+      - name: Install a keychain to test with
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends gnome-keyring dbus-daemon
+
       - run: cargo clippy --locked --all-targets -- -D warnings
 
+      # The keychain of a runner belongs to nobody, so the tests may use it.
       - run: cargo test --locked
         if: runner.os != 'Linux'
+        env:
+          PKSCAN_TEST_KEYCHAIN: 1
 
       # Runs the tests as well, and fails below 90%.
       - name: cargo test with coverage
         if: runner.os == 'Linux'
+        env:
+          PKSCAN_TEST_KEYCHAIN: 1
         run: |
           rustup component add llvm-tools
           cargo install --locked cargo-llvm-cov@0.9.4
-          cargo llvm-cov --locked --fail-under-lines 90 --fail-under-functions 90 --fail-under-regions 90
+          dbus-run-session -- bash -c '
+            echo -n password | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            cargo llvm-cov --locked --fail-under-lines 90 --fail-under-functions 90 --fail-under-regions 90
+          '

@@ -2,7 +2,7 @@
 name = "package-scanner-cli"
 version = "0.3.1"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 description = "Checks npm, Composer and PyPI lockfiles, and WordPress plugins and themes, for known malware and vulnerabilities."
 license = "MIT"
 homepage = "https://www.package-scanner.dev"
@@ -20,9 +20,25 @@ path = "src/main.rs"
 [dependencies]
 # clap brings it along too.
 anstream = "1"
+# The cryptography of ureq. Used for random numbers and SHA-256.
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+base64 = "0.23"
 clap = { version = "4.6", features = ["derive"] }
+percent-encoding = "2"
 serde_json = { version = "1", features = ["preserve_order"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+
+# The keychain of the system, which holds the login.
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7"
+
+[target.'cfg(windows)'.dependencies]
+keyring-core = "1"
+windows-native-keyring-store = { version = "1.1", default-features = false }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+# Brings libdbus along, so that one build runs on every Linux.
+dbus-secret-service = { version = "4.2", features = ["vendored"] }
 
 [lints.rust]
 unsafe_code = "forbid"
