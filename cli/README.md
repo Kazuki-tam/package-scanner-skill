@@ -1,10 +1,11 @@
 # package-scanner-cli
 
-A command line tool that checks the dependencies of a project for known malware and vulnerabilities
+`pkscan` is a command line tool that checks the dependencies of a project for known malware and vulnerabilities
 with [PackageScanner](https://www.package-scanner.dev). It is one program without a runtime, so
 projects of PHP, Python and WordPress need no Node.js for it.
 
-It is not released yet. Until then, build it from a clone of this repository:
+The package is called `package-scanner-cli`, and its command `pkscan`, which is shorter to type. It is not
+released yet. Until then, build it from a clone of this repository:
 
 ```bash
 cargo install --locked --path cli
@@ -13,7 +14,7 @@ cargo install --locked --path cli
 ## Scan a project
 
 ```bash
-package-scanner-cli scan
+pkscan scan
 ```
 
 It finds these files in the directory, and sends them to the service:
@@ -43,14 +44,15 @@ along, so that the service passes the names of those packages on to nobody.
 ## Check a package before you install it
 
 ```bash
-package-scanner-cli check lodash@4.17.20
-package-scanner-cli check guzzlehttp/guzzle
-package-scanner-cli check requests@2.31.0 --ecosystem pypi
-package-scanner-cli check contact-form-7@5.3.1 --ecosystem wordpress-plugins
+pkscan check lodash@4.17.20
+pkscan check guzzlehttp/guzzle
+pkscan check requests@2.31.0 --ecosystem pypi
+pkscan check contact-form-7@5.3.1 --ecosystem wordpress-plugins
 ```
 
 Without a version, the latest release is checked. Always name the ecosystem for a package of PyPI,
-because npm has other packages with the same names.
+because npm has other packages with the same names. The name of a package in a private scope of the project
+in this directory is not sent, and the check ends with 2.
 
 ## Exit codes
 
@@ -60,8 +62,11 @@ because npm has other packages with the same names.
 | 1    | Malware, or a vulnerability that `--fail-on` names                   |
 | 2    | The check could not be done, or not everything could be checked      |
 
-A lockfile that was found and not scanned, such as a `yarn.lock` next to a `package-lock.json`, counts as
-a gap. Other numbers are kept for later. Packages in a private scope of the project are not looked up, and do
+What was found and not scanned counts as a gap: a `yarn.lock` next to a `package-lock.json`, a lockfile
+that the service cannot read, such as `bun.lockb` or `Pipfile.lock`, or a `package.json` that names
+dependencies and has no lockfile. Name the files to scan with `--lockfile` to leave the others out on
+purpose. A `requirements.txt` next to a `uv.lock` or a `poetry.lock` is taken for an export of it, and is no
+gap. Other numbers are kept for later. Packages in a private scope of the project are not looked up, and do
 not count as a gap. `--fail-on never` gives 0 for every check that could be done.
 
 An outdated version of Node.js, PHP, Python, WordPress or a package manager is shown, and does not
@@ -102,7 +107,10 @@ file in `SSL_CERT_FILE`.
 cd cli
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test
+cargo llvm-cov --fail-under-lines 90 --fail-under-functions 90 --fail-under-regions 90
 ```
+
+The last one runs the tests, and fails below 90% coverage, as CI does. It needs
+`rustup component add llvm-tools` and `cargo install --locked cargo-llvm-cov@0.9.4` once.
 
 The tests need no network. The workflow `live-check.yml` runs the tool against the real service.

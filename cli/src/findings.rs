@@ -75,7 +75,7 @@ pub struct Finding {
     package: String,
     advisories: Vec<String>,
     origin: Option<String>,
-    next_step: Option<String>,
+    next_step: String,
     /// Who described it, which the license asks to show.
     sources: Vec<String>,
 }
@@ -144,47 +144,37 @@ pub fn list_findings(lists: &Lists, assessment: &Value) -> Vec<Finding> {
 }
 
 fn create_finding(severity: Severity, entries: &[&Value], action: Option<&Value>) -> Finding {
-    let mut advisories: Vec<String> = entries
-        .iter()
-        .filter_map(|entry| token(&entry["vulnId"]))
-        .map(str::to_owned)
-        .collect();
-    advisories.dedup();
-    let mut sources: Vec<String> = entries
+    let advisories = unique(
+        entries
+            .iter()
+            .filter_map(|entry| token(&entry["vulnId"]))
+            .map(str::to_owned),
+    );
+    let sources = entries
         .iter()
         .take(MAX_LISTED_DETAILS)
         .filter(|entry| entry["source"].is_object())
         .filter_map(|entry| entry["source"]["url"].as_str())
         .filter(|url| url.starts_with("https://"))
-        .map(to_line)
-        .collect();
-    sources.dedup();
+        .map(to_line);
     Finding {
         severity,
         package: describe_package(entries[0]),
         advisories,
         origin: action.and_then(describe_origin),
         next_step: match (severity, action) {
-            (Severity::Malware, action) => Some(describe_malware_step(action)),
-            (_, Some(action)) => Some(describe_vulnerability_step(action)),
-            (_, None) => Some(describe_fixes(entries)),
+            (Severity::Malware, action) => describe_malware_step(action),
+            (_, Some(action)) => describe_vulnerability_step(action),
+            (_, None) => describe_fixes(entries),
         },
-        sources,
+        sources: unique(sources),
     }
 }
 
 /// For a single package, which the service gives no next step for. Each advisory names its own fix, so
 /// one of them alone would leave the others open.
 fn describe_fixes(entries: &[&Value]) -> String {
-    let collect = |name: &str| {
-        let mut versions: Vec<&str> = Vec::new();
-        for version in entries.iter().filter_map(|entry| token(&entry[name])) {
-            if !versions.contains(&version) {
-                versions.push(version);
-            }
-        }
-        versions
-    };
+    let collect = |name: &str| unique(entries.iter().filter_map(|entry| token(&entry[name])));
     let fixes = collect("fixedVersion");
     let malicious = collect("maliciousFix");
     let mut step = match fixes.as_slice() {
@@ -222,6 +212,17 @@ pub fn list(value: &Value) -> &[Value] {
     value.as_array().map_or(&[], Vec::as_slice)
 }
 
+/// Each value once, in the order in which they come.
+fn unique<T: PartialEq>(values: impl IntoIterator<Item = T>) -> Vec<T> {
+    let mut output = Vec::new();
+    for value in values {
+        if !output.contains(&value) {
+            output.push(value);
+        }
+    }
+    output
+}
+
 fn token(value: &Value) -> Option<&str> {
     value.as_str().and_then(to_token)
 }
@@ -247,13 +248,14 @@ pub fn describe_package(entry: &Value) -> String {
     )
 }
 
-fn describe_ecosystem(id: Option<&str>) -> &'static str {
+fn describe_ecosystem(id: Option<&str>) -> &str {
     match id {
+        None | Some("npm") => "npm",
         Some("composer") => "Composer",
         Some("pypi") => "PyPI",
         Some("wordpress-plugins") => "WordPress plugin",
         Some("wordpress-themes") => "WordPress theme",
-        _ => "npm",
+        Some(other) => to_token(other).unwrap_or("unknown"),
     }
 }
 
@@ -395,9 +397,7 @@ pub fn format_findings(findings: &[Finding]) -> String {
         if let Some(origin) = &finding.origin {
             output += &format!("         {origin}\n");
         }
-        if let Some(step) = &finding.next_step {
-            output += &format!("         Next: {step}\n");
-        }
+        output += &format!("         Next: {}\n", finding.next_step);
         for source in &finding.sources {
             output += &format!("         {source}\n");
         }
@@ -414,10 +414,9 @@ pub fn format_findings(findings: &[Finding]) -> String {
 
 /// The notices of those who described the vulnerabilities, each once, because most have the same.
 pub fn format_notices(vulnerabilities: &[Value]) -> String {
-    let mut notices: Vec<String> = Vec::new();
-    for entry in vulnerabilities {
+    let notices = vulnerabilities.iter().flat_map(|entry| {
         let source = &entry["source"];
-        for notice in list(&source["notices"]) {
+        list(&source["notices"]).iter().map(|notice| {
             let parts = [&notice["text"], &notice["license"], &notice["url"]];
             let text: Vec<_> = parts
                 .iter()
@@ -425,13 +424,10 @@ pub fn format_notices(vulnerabilities: &[Value]) -> String {
                 .map(to_line)
                 .collect();
             let name = source["name"].as_str().map(to_line).unwrap_or_default();
-            let line = format!("{name}: {}", text.join(" "));
-            if !notices.contains(&line) {
-                notices.push(line);
-            }
-        }
-    }
-    notices.iter().map(|notice| format!("{notice}\n")).collect()
+            format!("{name}: {}\n", text.join(" "))
+        })
+    });
+    unique(notices).concat()
 }
 
 pub fn count(number: usize, singular: &str, plural: &str) -> String {
@@ -442,8 +438,13 @@ pub fn count(number: usize, singular: &str, plural: &str) -> String {
 mod tests {
     use serde_json::json;
 
-    use super::{Lists, Severity, format_findings, list_findings};
+    use super::{Finding, Lists, Severity, format_findings, list_findings};
     use crate::args::FailOn;
+
+    /// Without the colors, as in a file.
+    fn show(findings: &[Finding]) -> String {
+        anstream::adapter::strip_str(&format_findings(findings)).to_string()
+    }
 
     #[test]
     fn fails_at_the_level_and_above() {
@@ -481,7 +482,7 @@ mod tests {
             },
             &assessment,
         );
-        let output = format_findings(&findings);
+        let output = show(&findings);
 
         assert_eq!(
             findings.iter().map(|it| it.severity).collect::<Vec<_>>(),
@@ -503,6 +504,83 @@ mod tests {
     }
 
     #[test]
+    fn says_what_to_do_next() {
+        let origins = json!([{"name": "a"}, {"name": "b"}, {"name": "c"}, {"name": "d"}, {"name": "e"}, {"name": "f"}]);
+        for (is_malware, action, expected) in [
+            (
+                true,
+                json!({"type": "replace-version", "targetVersion": "1.0.1", "isDirect": true,
+                    "plan": {"method": "override", "blockedBy": []}}),
+                "direct dependency\n         Next: do not install it, and replace it with exactly 1.0.1, with an override\n",
+            ),
+            (
+                true,
+                json!({"type": "remove-package", "isReplacementUnchecked": true, "via": {"name": "parent"}}),
+                "brought in by parent\n         Next: do not install it, and scan again, because",
+            ),
+            (
+                false,
+                json!({"type": "update-package", "targetVersion": "2.0.0", "isTargetUnchecked": true,
+                    "unfixedAdvisoryIds": ["GHSA-2"], "maliciousFixes": ["1.9.0"],
+                    "plan": {"method": "override", "blockedBy": [{"name": "parent"}]}}),
+                "Next: update to 2.0.0, after checking that release for malware, with an override, because parent does not accept it. No fix is known for GHSA-2. Never install 1.9.0, which is malware\n",
+            ),
+            (
+                false,
+                json!({"type": "no-fix-available", "origins": origins}),
+                "brought in by a, b, c, d, e and 1 more\n         Next: no fix is known, so a person has to decide\n",
+            ),
+            (
+                false,
+                json!({"type": "no-fix-available", "isFixUnchecked": true}),
+                "Next: scan again later",
+            ),
+            (
+                false,
+                json!({"type": "update-package", "targetVersion": "run this now"}),
+                "Next: see the advisory",
+            ),
+        ] {
+            let found = [
+                json!({"packageName": "old", "version": "1.0.0", "severity": "critical",
+                "source": {"url": "https://x.example/1"}}),
+            ];
+            let mut action = action;
+            action["name"] = json!("old");
+            action["version"] = json!("1.0.0");
+            let (malware, vulnerabilities): (&[_], &[_]) = if is_malware {
+                (&found, &[])
+            } else {
+                (&[], &found)
+            };
+            let lists = Lists {
+                malware,
+                vulnerabilities,
+            };
+            let output = show(&list_findings(&lists, &json!({"actions": [action]})));
+            assert!(output.contains(expected), "{output}");
+            assert!(output.contains("https://x.example/1"));
+        }
+    }
+
+    #[test]
+    fn cuts_off_a_long_list() {
+        let malware: Vec<_> = (0..52)
+            .map(|number| json!({"packageName": format!("bad-{number}"), "version": "1.0.0", "ecosystem": "new"}))
+            .collect();
+        let output = show(&list_findings(
+            &Lists {
+                malware: &malware,
+                vulnerabilities: &[],
+            },
+            &json!({}),
+        ));
+        assert!(output.contains("bad-49 1.0.0 (new)"));
+        assert!(!output.contains("bad-50"));
+        assert!(output.contains("…and 2 more. Use --json"));
+    }
+
+    #[test]
     fn names_every_fix_of_a_single_package() {
         let describe = |fixes: &[&str]| {
             let vulnerabilities: Vec<_> = fixes
@@ -513,12 +591,24 @@ mod tests {
                 malware: &[],
                 vulnerabilities: &vulnerabilities,
             };
-            format_findings(&list_findings(&lists, &json!(null)))
+            show(&list_findings(&lists, &json!(null)))
         };
         assert!(describe(&["1.2.0", "1.2.0"]).contains("Next: use 1.2.0 or later\n"));
         assert!(describe(&["1.2.0", "1.3.0"]).contains("They came in 1.2.0, 1.3.0\n"));
         assert!(describe(&["1.2.0", ""]).contains("No fix is known for some of them"));
         assert!(describe(&[""]).contains("no fix is known, so a person"));
+
+        let malicious = [
+            json!({"packageName": "old", "version": "1.0.0", "fixedVersion": "1.2.0", "maliciousFix": "1.1.0"}),
+        ];
+        let lists = Lists {
+            malware: &[],
+            vulnerabilities: &malicious,
+        };
+        assert!(
+            show(&list_findings(&lists, &json!(null)))
+                .contains("use 1.2.0 or later. Never install 1.1.0, which is malware")
+        );
     }
 
     #[test]
@@ -531,8 +621,6 @@ mod tests {
             },
             &json!({}),
         );
-        assert!(
-            format_findings(&findings).contains("(unreadable name) (unreadable version) (npm)")
-        );
+        assert!(show(&findings).contains("(unreadable name) (unreadable version) (npm)"));
     }
 }

@@ -1,12 +1,16 @@
+use std::path::Path;
+
 use serde_json::{Value, json};
 
+use crate::Outcome;
 use crate::args::{CheckOptions, Connection, Ecosystem};
 use crate::findings::{
     Finding, Lists, count, describe_package, format_findings, format_notices, list, list_findings,
     read_list,
 };
+use crate::output::{SCHEMA_VERSION, print, print_json};
+use crate::scopes::{is_private, read_private_scopes};
 use crate::text::{Style, paint, to_line, to_token};
-use crate::{Outcome, SCHEMA_VERSION, print, print_json};
 
 const MAX_LISTED_VERSIONS: usize = 10;
 
@@ -19,6 +23,8 @@ pub fn run(options: &CheckOptions, connection: &Connection) -> Result<Outcome, S
                 .to_owned(),
         );
     }
+
+    refuse_private(name, options.ecosystem)?;
 
     let client = connection.open()?;
     let ask = |path: &str, version: Option<&str>| {
@@ -93,6 +99,18 @@ pub fn run(options: &CheckOptions, connection: &Connection) -> Result<Outcome, S
         ))?;
     }
     Ok(outcome)
+}
+
+/// The project in this directory can name scopes that nobody else may know of.
+fn refuse_private(name: &str, ecosystem: Option<Ecosystem>) -> Result<(), String> {
+    let is_composer = name.contains('/') && !name.starts_with('@');
+    let ecosystem = ecosystem.map_or(if is_composer { "composer" } else { "npm" }, Ecosystem::id);
+    if is_private(name, ecosystem, &read_private_scopes([Path::new(".")])?) {
+        return Err(format!(
+            "{name} is in a private scope of this project (.package-scanner.json), so its name was not sent, and nothing was checked"
+        ));
+    }
+    Ok(())
 }
 
 /// Splits `@scope/name@1.0.0`, whose first `@` belongs to the name.

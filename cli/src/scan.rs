@@ -1,14 +1,16 @@
 use serde_json::{Value, json};
 
+use crate::Outcome;
 use crate::args::{Connection, ScanOptions};
-use crate::files::{self, Kind, Project, Selection, Skipped};
+use crate::files::{self, Project, Selection, Skipped};
 use crate::findings::{
     Finding, Lists, count, describe_package, format_findings, format_notices, list, list_findings,
     read_list,
 };
+use crate::output::{SCHEMA_VERSION, print, print_json, tell};
 use crate::request::{Client, RequestError};
+use crate::scopes;
 use crate::text::{Style, paint, to_line};
-use crate::{Outcome, SCHEMA_VERSION, print, print_json};
 
 const MAX_LISTED_PACKAGES: usize = 5;
 
@@ -31,7 +33,10 @@ pub fn run(options: &ScanOptions, connection: &Connection) -> Result<Outcome, St
         return Ok(Outcome::Passed);
     }
 
-    eprintln!("Checking {} with PackageScanner", list_names(&project));
+    tell(&format!(
+        "Checking {} with PackageScanner",
+        list_names(&project)
+    ));
     let answer = analyze(&client, &mut project)?;
     check_coverage(&project, &answer)?;
 
@@ -112,37 +117,24 @@ fn is_private(gap: &Value, scopes: &[String]) -> bool {
             let is_whole = gap["packageCount"].as_u64() == Some(packages.len() as u64);
             is_whole
                 && !packages.is_empty()
-                && packages
-                    .iter()
-                    .all(|package| scopes.iter().any(|scope| is_in_scope(package, scope)))
-        }
-        _ => false,
-    }
-}
-
-/// `@acme` also covers `acme/*` of Composer and `acme-*` of PyPI, as in the service.
-fn is_in_scope(package: &Value, scope: &str) -> bool {
-    let name = package["name"].as_str().unwrap_or_default().to_lowercase();
-    let scope = scope.to_lowercase();
-    let owner = scope.trim_start_matches('@');
-    match package["ecosystem"].as_str() {
-        None | Some("npm") => name.starts_with(&format!("{scope}/")),
-        Some("composer") => name.starts_with(&format!("{owner}/")),
-        Some("pypi") => {
-            let owner = owner.replace(['_', '.'], "-");
-            name.replace(['_', '.'], "-")
-                .starts_with(&format!("{owner}-"))
+                && packages.iter().all(|package| {
+                    scopes::is_private(
+                        package["name"].as_str().unwrap_or_default(),
+                        package["ecosystem"].as_str().unwrap_or("npm"),
+                        scopes,
+                    )
+                })
         }
         _ => false,
     }
 }
 
 fn warn_skipped(skipped: &Skipped) {
-    eprintln!(
+    tell(&format!(
         "warning: {} was not scanned: {}",
-        to_line(&skipped.path.display().to_string()),
+        skipped.path.display(),
         skipped.reason
-    );
+    ));
 }
 
 fn list_names(project: &Project) -> String {
@@ -150,7 +142,7 @@ fn list_names(project: &Project) -> String {
         .files
         .iter()
         .map(|file| file.path.display().to_string())
-        .map(|name| to_line(name.strip_prefix("./").unwrap_or(&name)))
+        .map(|name| name.strip_prefix("./").unwrap_or(&name).to_owned())
         .collect();
     names.join(", ")
 }
@@ -180,21 +172,12 @@ fn analyze(client: &Client, project: &mut Project) -> Result<Value, String> {
     };
     let is_python_refused = matches!(&error, RequestError::Refused { code, .. }
         if code == "INVALID_PYTHON_FILE" || code == "INVALID_LOCKFILE");
-    let is_dropped =
-        |file: &files::ProjectFile| file.is_guessed || file.kind == Kind::PythonVersion;
-    if !is_python_refused || !project.files.iter().any(|file| file.is_guessed) {
+    if !is_python_refused {
         return Err(error.to_string());
     }
-    let path = project
-        .files
-        .iter()
-        .find(|file| file.is_guessed)
-        .map(|file| file.path.clone());
-    project.files.retain(|file| !is_dropped(file));
-    let (Some(path), Some(manager)) = (path, files::find_manager(&project.files)) else {
+    let Some(path) = project.drop_guessed() else {
         return Err(error.to_string());
     };
-    project.manager = manager;
     let answer = client.analyze(project).map_err(|error| error.to_string())?;
     let skipped = Skipped {
         path,
@@ -293,7 +276,7 @@ fn list_gaps(answer: &Value) -> Vec<String> {
                 format!("The declared version could not be judged: {}", describe_declaration(action))
             }
             _ if is_gap(kind) => format!(
-                "Something that this version does not know ({}). Update package-scanner-cli.",
+                "Something that this version does not know ({}). Update pkscan.",
                 to_line(kind)
             ),
             _ => continue,
@@ -318,14 +301,7 @@ fn list_advice(answer: &Value) -> Vec<String> {
                 describe_package(action),
                 signals.join(", ")
             ));
-        } else if matches!(
-            kind,
-            "update-node"
-                | "update-php"
-                | "update-python"
-                | "update-wordpress"
-                | "update-package-manager"
-        ) {
+        } else if kind.starts_with("update-") && kind != "update-package" {
             let target = ["targetVersion", "safeRange"]
                 .iter()
                 .find_map(|name| action[*name].as_str());

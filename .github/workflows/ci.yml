@@ -64,3 +64,12 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
 
       - run: cargo test --locked
+        if: runner.os != 'Linux'
+
+      # Runs the tests as well, and fails below 90%.
+      - name: cargo test with coverage
+        if: runner.os == 'Linux'
+        run: |
+          rustup component add llvm-tools
+          cargo install --locked cargo-llvm-cov@0.9.4
+          cargo llvm-cov --locked --fail-under-lines 90 --fail-under-functions 90 --fail-under-regions 90

@@ -10,7 +10,7 @@ Security fixes are applied to the latest version on the default branch. Older sn
 
 - Provides a skill definition for agent-driven PackageScanner usage
 - Provides a small Node.js helper script that sends explicit requests to the public PackageScanner HTTP API
-- Provides `package-scanner-cli`, a command line tool in Rust under `cli/` that sends the files of a project to the same API
+- Provides `pkscan`, a command line tool in Rust under `cli/`, that sends the files of a project to the same API
 - Documents lockfile scans with `curl`, and portable fallback patterns using `curl` or inline Node.js
 
 ## Data handling expectations

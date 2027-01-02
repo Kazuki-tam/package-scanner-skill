@@ -9,7 +9,7 @@ use crate::request::{Client, DEFAULT_BASE_URL};
 
 /// Check dependencies for known malware and vulnerabilities with PackageScanner
 #[derive(Parser)]
-#[command(name = "package-scanner-cli", version, after_help = EXIT_CODES)]
+#[command(name = "pkscan", version, after_help = EXIT_CODES)]
 pub struct Arguments {
     #[command(subcommand)]
     pub command: Command,

@@ -12,11 +12,14 @@ categories = ["command-line-utilities"]
 # Until the first release, so that nobody publishes it by accident.
 publish = false
 
+# Short, because people type it.
 [[bin]]
-name = "package-scanner-cli"
+name = "pkscan"
 path = "src/main.rs"
 
 [dependencies]
+# clap brings it along too.
+anstream = "1"
 clap = { version = "4.6", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }

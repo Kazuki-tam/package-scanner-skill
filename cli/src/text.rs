@@ -1,8 +1,6 @@
 //! Text from the service or from the files of a project, made safe for a terminal. Whoever writes a
 //! lockfile or an advisory controls some of it, and an agent may read the output.
 
-use std::io::IsTerminal;
-
 const MAX_LENGTH: usize = 500;
 const MAX_TOKEN_LENGTH: usize = 214;
 
@@ -44,13 +42,8 @@ pub enum Style {
     Green,
 }
 
-/// Colors text, unless the output goes to a file or `NO_COLOR` is set.
+/// Colors text. `output::print` takes the colors out again where they do not belong.
 pub fn paint(text: &str, style: Style) -> String {
-    let is_plain = std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty())
-        || !std::io::stdout().is_terminal();
-    if is_plain {
-        return text.to_owned();
-    }
     let code = match style {
         Style::Bold => "1",
         Style::Red => "1;31",

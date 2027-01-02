@@ -6,7 +6,7 @@ This file provides guidance to coding agents when working with code in this repo
 
 Public `skills` ecosystem repository that ships the `package-scanner-cli` skill. The skill lets coding agents call the public PackageScanner HTTP API (`https://www.package-scanner.dev/api`) to scan npm manifests/lockfiles, `composer.lock`, the files of Python (`uv.lock`, `poetry.lock`, `requirements.txt`) and the WP-CLI lists of WordPress plugins and themes, search for malware history, inspect registry metadata, and check vulnerabilities.
 
-The repository also holds `package-scanner-cli`, a command line tool in Rust, under `cli/`. It is to replace the TypeScript helper once it is released. Until then, the skill does not mention it.
+The repository also holds `package-scanner-cli`, a command line tool in Rust, under `cli/`. Its command is `pkscan`. It is to replace the TypeScript helper once it is released. Until then, the skill does not mention it.
 
 ## Dev environment
 
@@ -60,8 +60,10 @@ npx skills add . --skill package-scanner-cli --list
 cd cli
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test
+cargo llvm-cov --fail-under-lines 90 --fail-under-functions 90 --fail-under-regions 90   # runs the tests
 ```
+
+- At least 90% of the lines, functions and regions must be covered, as in CI. Once per machine: `rustup component add llvm-tools` and `cargo install --locked cargo-llvm-cov@0.9.4`.
 
 - `files.rs` decides what is read and sent: only known file names, never a link to another name. `credentials.rs` does the same as `src/credentials.ts`, without regular expressions. Both read the cases in `tests/address-cases.json`; change them together, and the copies in the other two PackageScanner repositories as well.
 - A result must never look cleaner than it is: a missing list, an ecosystem that was not checked or a count that does not add up is an error.

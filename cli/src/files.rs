@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::credentials::remove_credentials;
+use crate::scopes::read_private_scopes;
 
 /// The service takes 4.5 MB for a whole request.
 pub const MAX_REQUEST_BYTES: usize = 4_500_000;
-const PROJECT_FILE: &str = ".package-scanner.json";
 /// The first one that exists is taken.
 const NPM_LOCKFILES: [(&str, &str); 5] = [
     ("package-lock.json", "npm"),
@@ -19,7 +19,24 @@ const NPM_LOCKFILES: [(&str, &str); 5] = [
     ("yarn.lock", "yarn"),
     ("bun.lock", "bun"),
 ];
+/// The same. A requirements.txt next to one of the others is mostly made from it.
 const PYTHON_LOCKFILES: [&str; 3] = ["uv.lock", "poetry.lock", "requirements.txt"];
+/// Lockfiles that the service cannot read, and what to do about each.
+const UNREADABLE_LOCKFILES: [(&str, &str); 5] = [
+    (
+        "bun.lockb",
+        "Run `bun install --save-text-lockfile` for a bun.lock, and delete it",
+    ),
+    (
+        "npm-shrinkwrap.json",
+        "Rename it to package-lock.json to scan it",
+    ),
+    ("Pipfile.lock", USE_REQUIREMENTS),
+    ("pdm.lock", USE_REQUIREMENTS),
+    ("pylock.toml", USE_REQUIREMENTS),
+];
+const USE_REQUIREMENTS: &str =
+    "Export the locked versions to a requirements.txt, and name that with --lockfile";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -163,6 +180,18 @@ pub struct Project {
     pub skipped: Vec<Skipped>,
 }
 
+impl Project {
+    /// Takes out the requirements.txt that nobody named, and returns its path. Returns nothing when
+    /// there is none, or no other file to scan.
+    pub fn drop_guessed(&mut self) -> Option<PathBuf> {
+        let path = self.files.iter().find(|file| file.is_guessed)?.path.clone();
+        self.files
+            .retain(|file| !file.is_guessed && file.kind != Kind::PythonVersion);
+        self.manager = find_manager(&self.files)?;
+        Some(path)
+    }
+}
+
 /// A file that was found, but not scanned.
 #[derive(Debug)]
 pub struct Skipped {
@@ -211,7 +240,8 @@ pub fn collect(selection: &Selection) -> Result<Project, String> {
         }
     }
 
-    let manager = find_manager(&files).ok_or_else(|| describe_nothing_found(selection, &files))?;
+    let manager =
+        find_manager(&files).ok_or_else(|| describe_nothing_found(selection, &files, &skipped))?;
     let size: usize = files.iter().map(|file| file.content.len()).sum();
     if size > MAX_REQUEST_BYTES {
         return Err(format!(
@@ -219,7 +249,7 @@ pub fn collect(selection: &Selection) -> Result<Project, String> {
         ));
     }
     Ok(Project {
-        private_scopes: read_private_scopes(&files)?,
+        private_scopes: read_private_scopes(files.iter().map(|file| parent(&file.path)))?,
         manager,
         files,
         skipped,
@@ -248,40 +278,44 @@ fn find_files(
         ));
     }
 
-    let npm: Vec<_> = NPM_LOCKFILES
-        .iter()
-        .map(|(name, _)| directory.join(name))
-        .filter(|path| path.exists())
-        .collect();
-    if let Some(path) = npm.first() {
-        files.push(read_found(path, Kind::Lockfile)?);
-        for other in &npm[1..] {
+    for (name, advice) in UNREADABLE_LOCKFILES {
+        let path = directory.join(name);
+        if is_there(&path) {
             skipped.push(Skipped {
-                path: other.clone(),
-                reason: format!(
-                    "{} is there too. Delete the one that is not in use, or name it with --lockfile",
-                    file_name(path)
-                ),
+                path,
+                reason: format!("The service cannot read a {name}. {advice}"),
             });
         }
+    }
+
+    let npm = find_existing(directory, NPM_LOCKFILES.iter().map(|(name, _)| *name));
+    if let Some(path) = npm.first() {
+        files.push(read_found(path, Kind::Lockfile)?);
+        skip_others(&npm, skipped);
     }
     for kind in companions(Kind::Lockfile) {
         push_if_exists(files, directory, *kind)?;
     }
+    if npm.is_empty()
+        && let Some(manifest) = files.iter().find(|file| file.kind == Kind::PackageJson)
+        && has_dependencies(&manifest.content)
+    {
+        skipped.push(Skipped {
+            path: manifest.path.clone(),
+            reason: "It names dependencies, but without a lockfile nothing tells which releases get installed. Make one, for example with `npm install --package-lock-only`".to_owned(),
+        });
+    }
 
     let composer = directory.join("composer.lock");
-    if composer.exists() {
+    if is_there(&composer) {
         files.push(read_found(&composer, Kind::ComposerLock)?);
         push_if_exists(files, directory, Kind::PhpVersion)?;
     }
 
-    let python = PYTHON_LOCKFILES
-        .iter()
-        .map(|name| directory.join(name))
-        .find(|path| path.exists());
-    if let Some(path) = python {
-        let is_guessed = file_name(&path) == "requirements.txt";
-        let file = read_file(&path, Kind::PythonLock)?;
+    let python = find_existing(directory, PYTHON_LOCKFILES);
+    if let Some(path) = python.first() {
+        let is_guessed = is_requirements_file(&file_name(path));
+        let file = read_file(path, Kind::PythonLock)?;
         // Without a line that says something, one that nobody named is no reason to fail.
         if !is_guessed || has_requirement(&file.content) {
             files.push(ProjectFile {
@@ -290,9 +324,59 @@ fn find_files(
             });
             push_if_exists(files, directory, Kind::PythonVersion)?;
         }
+        let locks: Vec<_> = python
+            .into_iter()
+            .filter(|path| !is_requirements_file(&file_name(path)))
+            .collect();
+        skip_others(&locks, skipped);
     }
 
     push_if_exists(files, directory, Kind::WordPressVersion)
+}
+
+fn find_existing<'a>(directory: &Path, names: impl IntoIterator<Item = &'a str>) -> Vec<PathBuf> {
+    names
+        .into_iter()
+        .map(|name| directory.join(name))
+        .filter(|path| is_there(path))
+        .collect()
+}
+
+/// Two lockfiles of one language. Only one can be in use, and nothing tells which.
+fn skip_others(paths: &[PathBuf], skipped: &mut Vec<Skipped>) {
+    let Some((first, others)) = paths.split_first() else {
+        return;
+    };
+    skipped.extend(others.iter().map(|path| Skipped {
+        path: path.clone(),
+        reason: format!(
+            "{} is there too. Delete the one that is not in use, or name it with --lockfile",
+            file_name(first)
+        ),
+    }));
+}
+
+/// Whether something has this name. A link that leads nowhere counts too, and so does what cannot be
+/// looked at, so that reading it fails and nothing is overlooked.
+pub fn is_there(path: &Path) -> bool {
+    !fs::symlink_metadata(path).is_err_and(|error| {
+        matches!(
+            error.kind(),
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+        )
+    })
+}
+
+/// Whether a package.json names packages that get installed for the project itself.
+fn has_dependencies(content: &str) -> bool {
+    let manifest: Value = serde_json::from_str(content).unwrap_or_default();
+    ["dependencies", "devDependencies", "optionalDependencies"]
+        .iter()
+        .any(|section| {
+            manifest[*section]
+                .as_object()
+                .is_some_and(|packages| !packages.is_empty())
+        })
 }
 
 fn push_if_exists(
@@ -311,7 +395,7 @@ fn push_if_exists(
     if let Some(path) = names
         .iter()
         .map(|name| directory.join(name))
-        .find(|path| path.exists())
+        .find(|path| is_there(path))
     {
         let file = read_file(&path, kind)?;
         // The service refuses a request with an empty file.
@@ -346,11 +430,11 @@ fn refuse_empty(file: ProjectFile) -> Result<ProjectFile, String> {
 /// could send any file, such as an .npmrc.
 fn read_file(path: &Path, kind: Kind) -> Result<ProjectFile, String> {
     let name = file_name(path);
-    if name == "bun.lockb" {
-        return Err(
-            "bun.lockb cannot be read. Run `bun install --save-text-lockfile` for a bun.lock."
-                .to_owned(),
-        );
+    if let Some((_, advice)) = UNREADABLE_LOCKFILES
+        .iter()
+        .find(|(unreadable, _)| *unreadable == name)
+    {
+        return Err(format!("The service cannot read a {name}. {advice}."));
     }
     if !kind.accepts(&name) {
         return Err(format!(
@@ -384,7 +468,7 @@ fn read_file(path: &Path, kind: Kind) -> Result<ProjectFile, String> {
     })
 }
 
-fn read_text(path: &Path) -> Result<String, String> {
+pub fn read_text(path: &Path) -> Result<String, String> {
     let fail = |error: std::io::Error| describe_read_error(path, &error);
     // Asked before it is opened, because opening a pipe waits for somebody to write.
     if !fs::metadata(path).map_err(fail)?.is_file() {
@@ -449,7 +533,7 @@ fn has_requirement(content: &str) -> bool {
         .any(|line| !line.is_empty() && !line.starts_with('#'))
 }
 
-pub fn find_manager(files: &[ProjectFile]) -> Option<String> {
+fn find_manager(files: &[ProjectFile]) -> Option<String> {
     let find = |kind| files.iter().find(|file| file.kind == kind);
     if let Some(file) = find(Kind::Lockfile) {
         return npm_manager(&file_name(&file.path)).map(str::to_owned);
@@ -471,12 +555,15 @@ pub fn find_manager(files: &[ProjectFile]) -> Option<String> {
         .map(|kind| kind.field().to_owned())
 }
 
-fn describe_nothing_found(selection: &Selection, files: &[ProjectFile]) -> String {
+fn describe_nothing_found(
+    selection: &Selection,
+    files: &[ProjectFile],
+    skipped: &[Skipped],
+) -> String {
     let directory = selection.directory.display();
     let has = |kind| files.iter().any(|file| file.kind == kind);
-    if selection.directory.join("bun.lockb").exists() {
-        return "bun.lockb cannot be read. Run `bun install --save-text-lockfile` for a bun.lock."
-            .to_owned();
+    if let Some(Skipped { path, reason }) = skipped.first() {
+        return format!("Nothing to scan. {}: {reason}.", path.display());
     }
     if has(Kind::PackageJson) {
         return format!(
@@ -489,60 +576,6 @@ fn describe_nothing_found(selection: &Selection, files: &[ProjectFile]) -> Strin
         );
     }
     format!("No lockfile found in {directory}. Name one with --lockfile, or another directory.")
-}
-
-/// Reads the private scopes next to the files and in every directory above, up to the repository.
-/// Fails when a file cannot be read, because a scan would send the names that it holds back.
-fn read_private_scopes(files: &[ProjectFile]) -> Result<Vec<String>, String> {
-    let mut scopes: Vec<String> = Vec::new();
-    for file in files {
-        let directory = fs::canonicalize(parent(&file.path))
-            .map_err(|error| describe_read_error(&file.path, &error))?;
-        for directory in directory.ancestors() {
-            let path = directory.join(PROJECT_FILE);
-            if path.exists() {
-                for scope in parse_private_scopes(&path)? {
-                    if !scopes.contains(&scope) {
-                        scopes.push(scope);
-                    }
-                }
-            }
-            if directory.join(".git").exists() {
-                break;
-            }
-        }
-    }
-    Ok(scopes)
-}
-
-fn parse_private_scopes(path: &Path) -> Result<Vec<String>, String> {
-    let fail = |problem: &str| format!("{}: {problem}", path.display());
-    let value: Value =
-        serde_json::from_str(&read_text(path)?).map_err(|_| fail("the file is not valid JSON"))?;
-    let fields = value
-        .as_object()
-        .ok_or_else(|| fail("the file must hold a JSON object"))?;
-    let Some(scopes) = fields.get("privateScopes") else {
-        return Ok(Vec::new());
-    };
-    scopes
-        .as_array()
-        .and_then(|scopes| {
-            scopes
-                .iter()
-                .map(|scope| scope.as_str().filter(|it| is_scope(it)).map(str::to_owned))
-                .collect()
-        })
-        .ok_or_else(|| fail("privateScopes must be a list of scopes like \"@acme\""))
-}
-
-fn is_scope(value: &str) -> bool {
-    value.strip_prefix('@').is_some_and(|name| {
-        !name.is_empty()
-            && name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "_.~-".contains(c))
-    })
 }
 
 fn file_name(path: &Path) -> String {

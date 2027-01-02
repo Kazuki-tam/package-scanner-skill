@@ -85,7 +85,7 @@ impl Drop for Folder {
 }
 
 fn run(directory: &Path, url: &str, arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_package-scanner-cli"))
+    Command::new(env!("CARGO_BIN_EXE_pkscan"))
         .args(arguments)
         .args(["--base-url", url, "--timeout", "10"])
         .current_dir(directory)
@@ -300,6 +300,98 @@ fn does_not_read_a_gap_as_a_clean_result() {
 }
 
 #[test]
+fn puts_gaps_and_advice_into_words() {
+    let package = json!([{"name": "odd", "version": "1.0.0"}]);
+    let mut answer = clean(&["npm"]);
+    answer["summary"] = json!({"total": 3, "vulnerabilityCount": 1});
+    answer["vulnerabilities"] = json!([{"packageName": "old", "version": "1.0.0", "vulnId": "GHSA-1",
+        "severity": "HIGH", "accepted": {"reason": "Not reachable"}}]);
+    answer["unusedAcceptances"] =
+        json!([{"id": "GHSA-2", "status": "expired"}, {"id": "GHSA-3", "status": "unmatched"}]);
+    answer["assessment"] = json!({"verdict": "incomplete", "isComplete": false, "actions": [
+        {"type": "analyze-lockfile", "ecosystem": "pypi"},
+        {"type": "confirm-packages", "packageCount": 7, "packages": package},
+        {"type": "confirm-sources", "packageCount": 1, "packages": package},
+        {"type": "resolve-versions", "packageCount": 1, "packages": package},
+        {"type": "declare-php-version", "value": "^8", "field": "require.php"},
+        {"type": "declare-python-version", "value": "3"},
+        {"type": "review-package", "name": "odd", "version": "1.0.0", "signals": ["install-script"]},
+        {"type": "update-node", "value": "18", "source": ".nvmrc", "safeRange": ">=24"},
+        {"type": "update-wordpress", "value": "6.0", "targetVersion": "7.0"},
+        {"type": "update-package-manager", "name": "pnpm", "value": "8", "field": "packageManager"},
+    ]});
+    let folder = Folder::new(&[LOCKFILE]);
+    let (url, _requests) = serve(vec![(200, answer)]);
+
+    let output = run(&folder.0, &url, &["scan"]);
+
+    assert_eq!(output.status.code(), Some(2));
+    let output = stdout(&output);
+    for expected in [
+        "  - The file seems to name only the direct dependencies.",
+        "  - The registry does not confirm odd 1.0.0 (npm) and 6 more.",
+        "  - Not from the public registry, so nothing is known: odd 1.0.0 (npm)\n",
+        "  - No exact version: odd 1.0.0 (npm)\n",
+        "  - The declared version could not be judged: PHP ^8 (require.php)\n",
+        "  - The declared version could not be judged: Python 3\n",
+        "  - odd 1.0.0 (npm): install script\n",
+        "  - Node.js 18 (.nvmrc) is outdated or not fixed to a safe version, use >=24\n",
+        "  - WordPress 6.0 is outdated or not fixed to a safe version, use 7.0\n",
+        "  - pnpm 8 (packageManager) is outdated",
+        "  - The acceptance of GHSA-2 has expired",
+        "  - The acceptance of GHSA-3 matches no finding",
+        "not everything was checked. 3 packages scanned, 1 vulnerability accepted.\n",
+    ] {
+        assert!(output.contains(expected), "{expected}\n{output}");
+    }
+}
+
+#[test]
+fn sends_the_files_that_options_name() {
+    let folder = Folder::new(&[
+        ("yarn.lock", "a"),
+        ("package.json", r#"{"name":"found"}"#),
+        ("app/package.json", r#"{"name":"named"}"#),
+        ("poetry.lock", "a"),
+        (".python-version", "3.14"),
+        ("docker/Dockerfile", "FROM node:24"),
+        (
+            "accepted.json",
+            r#"[{"id":"GHSA-1","reason":"a","expires":"2027-02-01"}]"#,
+        ),
+    ]);
+    // As PowerShell writes it.
+    let list: Vec<u8> = "\u{feff}[{\"name\":\"form\"}]"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    fs::write(folder.0.join("wp-themes.json"), list).unwrap();
+
+    let (url, requests) = serve(vec![(200, clean(&["npm", "pypi", "wordpress-themes"]))]);
+    let arguments = [
+        "scan --lockfile yarn.lock --lockfile poetry.lock --package-json app/package.json",
+        "--dockerfile docker/Dockerfile --accepted-vulnerabilities accepted.json",
+        "--wordpress-themes wp-themes.json",
+    ]
+    .join(" ");
+    let output = run(&folder.0, &url, &arguments.split(' ').collect::<Vec<_>>());
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let request = requests.recv().unwrap();
+    assert!(request.line.contains("manager=yarn"));
+    for expected in [
+        "named",
+        "3.14",
+        "FROM node:24",
+        "GHSA-1",
+        r#"[{"name":"form"}]"#,
+    ] {
+        assert!(request.body.contains(expected), "{expected}");
+    }
+    assert!(!request.body.contains("found"));
+}
+
+#[test]
 fn leaves_out_a_requirements_file_that_nobody_named() {
     let refusal =
         json!({"code": "INVALID_PYTHON_FILE", "message": "Not readable", "retryable": false});
@@ -343,7 +435,15 @@ fn refuses_files_that_it_must_not_send() {
             "scopes/.package-scanner.json",
             r#"{"privateScopes":["acme"]}"#,
         ),
+        ("broken/yarn.lock", "a"),
+        ("broken/.package-scanner.json", "{"),
         ("manifest/package.json", "{}"),
+        ("two/yarn.lock", "a"),
+        ("object.json", "{}"),
+        ("large/yarn.lock", &"a".repeat(4_500_001)),
+        ("together/yarn.lock", &"a".repeat(2_500_000)),
+        ("together/composer.lock", &"a".repeat(2_500_000)),
+        ("folder/yarn.lock/file", "a"),
     ]);
     for (arguments, message) in [
         (vec!["--lockfile", ".env"], "Refusing to send"),
@@ -357,6 +457,27 @@ fn refuses_files_that_it_must_not_send() {
             "can only have the fields",
         ),
         (vec!["--lockfile", "missing/yarn.lock"], "Could not read"),
+        (
+            vec!["--wordpress-themes", "two/yarn.lock"],
+            "Accepted for wordpress-themes: wp-themes.json",
+        ),
+        (vec!["--package-json", ".env"], "Accepted for package-json"),
+        (
+            vec!["--accepted-vulnerabilities", ".env"],
+            "a name that ends in .json",
+        ),
+        (
+            vec!["--accepted-vulnerabilities", "object.json"],
+            "must hold a list",
+        ),
+        (
+            vec!["--lockfile", "two/yarn.lock", "--lockfile", LOCKFILE.0],
+            "Two lockfiles are of the same kind",
+        ),
+        (vec!["large"], "larger than the limit"),
+        (vec!["together"], "larger than the limit"),
+        (vec!["folder"], "Not a regular file"),
+        (vec!["broken"], "not valid JSON"),
         (vec!["empty"], "The file is empty"),
         (vec!["scopes"], "privateScopes must be"),
         (vec!["manifest"], "A package.json alone"),
@@ -372,13 +493,19 @@ fn refuses_files_that_it_must_not_send() {
 #[cfg(unix)]
 #[test]
 fn refuses_a_link_to_another_file() {
-    let folder = Folder::new(&[(".npmrc", "secret")]);
-    std::os::unix::fs::symlink(".npmrc", folder.0.join("package-lock.json")).unwrap();
+    for (target, message) in [
+        (".npmrc", "a link to a file with another name: .npmrc"),
+        // Something is there, so it must not look like a project without this file.
+        ("missing", "Could not read ./composer.lock"),
+    ] {
+        let folder = Folder::new(&[LOCKFILE, (".npmrc", "secret")]);
+        std::os::unix::fs::symlink(target, folder.0.join("composer.lock")).unwrap();
 
-    let output = run(&folder.0, NOWHERE, &["scan"]);
+        let output = run(&folder.0, NOWHERE, &["scan"]);
 
-    assert_eq!(output.status.code(), Some(2));
-    assert!(stderr(&output).contains("a link to a file with another name: .npmrc"));
+        assert_eq!(output.status.code(), Some(2));
+        assert!(stderr(&output).contains(message), "{}", stderr(&output));
+    }
 }
 
 #[test]
@@ -402,6 +529,87 @@ fn does_not_pass_with_a_second_lockfile() {
     let (url, _requests) = serve(vec![(200, clean(&["npm"]))]);
     let output = run(&folder.0, &url, &["scan", "--lockfile", "yarn.lock"]);
     assert_eq!(output.status.code(), Some(0));
+}
+
+#[test]
+fn names_the_lockfiles_that_it_leaves_out() {
+    const MANIFEST: (&str, &str) = ("package.json", r#"{"devDependencies":{"vite":"^8.0.0"}}"#);
+    for (files, ecosystems, left_out) in [
+        // Nothing of npm is checked here, so the result of Composer must not stand for it.
+        (
+            vec![
+                ("composer.lock", "{}"),
+                ("bun.lockb", "a"),
+                ("package.json", "{}"),
+            ],
+            vec!["composer"],
+            Some("bun install --save-text-lockfile"),
+        ),
+        (
+            vec![("composer.lock", "{}"), MANIFEST],
+            vec!["composer"],
+            Some("package.json was not scanned: It names dependencies"),
+        ),
+        (
+            vec![LOCKFILE, ("Pipfile.lock", "{}")],
+            vec!["npm"],
+            Some("Export the locked versions to a requirements.txt"),
+        ),
+        (
+            vec![("uv.lock", "a"), ("poetry.lock", "a")],
+            vec!["pypi"],
+            Some("uv.lock is there too"),
+        ),
+        (vec![LOCKFILE, MANIFEST], vec!["npm"], None),
+        // Mostly made from the other one.
+        (
+            vec![("uv.lock", "a"), ("requirements.txt", "a==1")],
+            vec!["pypi"],
+            None,
+        ),
+    ] {
+        let folder = Folder::new(&files);
+        let (url, _requests) = serve(vec![(200, clean(&ecosystems))]);
+        let output = run(&folder.0, &url, &["scan"]);
+        let code = if left_out.is_some() { 2 } else { 0 };
+        assert_eq!(output.status.code(), Some(code), "{files:?}");
+        assert!(
+            stderr(&output).contains(left_out.unwrap_or("Checking")),
+            "{}",
+            stderr(&output)
+        );
+    }
+
+    for (file, message) in [
+        (("bun.lockb", "a"), "Nothing to scan. ./bun.lockb: "),
+        (MANIFEST, "Nothing to scan. ./package.json: "),
+        (
+            ("wp-includes/version.php", "<?php"),
+            "looks like a WordPress site",
+        ),
+        (("README.md", "a"), "No lockfile found in ."),
+    ] {
+        let output = run(&Folder::new(&[file]).0, NOWHERE, &["scan"]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(stderr(&output).contains(message), "{}", stderr(&output));
+    }
+    let folder = Folder::new(&[("bun.lockb", "a")]);
+    let output = run(&folder.0, NOWHERE, &["scan", "--lockfile", "bun.lockb"]);
+    assert!(stderr(&output).contains("bun install --save-text-lockfile"));
+}
+
+#[test]
+fn does_not_send_the_name_of_a_private_package() {
+    let folder = Folder::new(&[(".package-scanner.json", r#"{"privateScopes":["@acme"]}"#)]);
+    for arguments in [
+        vec!["check", "@acme/app@1.0.0"],
+        vec!["check", "acme/app"],
+        vec!["check", "acme-app", "--ecosystem", "pypi"],
+    ] {
+        let output = run(&folder.0, NOWHERE, &arguments);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(stderr(&output).contains("its name was not sent"));
+    }
 }
 
 #[test]
@@ -447,6 +655,73 @@ fn checks_the_release_that_a_package_leads_to() {
     let output = run(&folder.0, &url, &["check", "app@nope"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(stdout(&output).contains("There is no such release"));
+}
+
+#[test]
+fn checks_a_package_for_an_agent() {
+    let advisories = json!({"name": "bad", "version": "1.0.0", "ecosystem": "pypi", "status": "unavailable",
+        "hits": []});
+    let listed = json!({"malwareListStaleSince": "2027-01-01", "hits": [{"version": "1.0.0"}]});
+    let folder = Folder::new(&[]);
+    let arguments = ["check", "bad@1.0.0", "-e", "pypi"];
+
+    let (url, _requests) = serve(vec![(200, advisories.clone()), (200, listed.clone())]);
+    let output = run(&folder.0, &url, &[&arguments[..], &["--json"]].concat());
+    assert_eq!(output.status.code(), Some(1));
+    let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(answer["schemaVersion"], 1);
+    assert_eq!(answer["outcome"], "failed");
+    assert_eq!(answer["isComplete"], false);
+    assert_eq!(answer["ecosystem"], "pypi");
+
+    let (url, _requests) = serve(vec![(200, advisories), (200, listed)]);
+    let output = run(&folder.0, &url, &arguments);
+    for expected in [
+        "MALWARE  bad 1.0.0 (PyPI)",
+        "The vulnerabilities could not be looked up",
+        "The list of malware is not up to date",
+    ] {
+        assert!(stdout(&output).contains(expected), "{}", stdout(&output));
+    }
+
+    let output = run(
+        &folder.0,
+        NOWHERE,
+        &["check", "form", "-e", "wordpress-themes"],
+    );
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("needs a version"));
+}
+
+#[test]
+fn says_why_a_request_failed() {
+    let folder = Folder::new(&[("empty.pem", ""), ("bad.pem", "secret")]);
+    let check = |url: &str, certificates: &str, timeout: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_pkscan"))
+            .args([
+                "check",
+                "app@1.0.0",
+                "--base-url",
+                url,
+                "--timeout",
+                timeout,
+            ])
+            .current_dir(&folder.0)
+            .env("NO_PROXY", "127.0.0.1")
+            .env("SSL_CERT_FILE", certificates)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        stderr(&output)
+    };
+    assert!(check(NOWHERE, "", "10").contains("The request failed"));
+    assert!(check(NOWHERE, "missing.pem", "10").contains("the file could not be read"));
+    assert!(check(NOWHERE, "empty.pem", "10").contains("the file holds no certificate"));
+
+    // It takes the connection, and never answers.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    assert!(check(&url, "", "1").contains("The request timed out"));
 }
 
 #[test]

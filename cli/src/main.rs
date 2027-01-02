@@ -5,11 +5,12 @@ mod check;
 mod credentials;
 mod files;
 mod findings;
+mod output;
 mod request;
 mod scan;
+mod scopes;
 mod text;
 
-use std::io::Write;
 use std::process::ExitCode;
 
 use clap::Parser;
@@ -48,28 +49,8 @@ fn main() -> ExitCode {
         Ok(Outcome::Failed) => ExitCode::from(1),
         Ok(Outcome::Incomplete) => ExitCode::from(2),
         Err(message) => {
-            eprintln!("error: {message}");
+            output::tell(&format!("error: {message}"));
             ExitCode::from(2)
         }
     }
-}
-
-/// Writes the result. A reader that has seen enough, such as `head`, is no error, and does not
-/// change the exit code.
-pub fn print(output: &str) -> Result<(), String> {
-    match std::io::stdout().write_all(output.as_bytes()) {
-        Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
-            Err(format!("Could not write the result: {error}"))
-        }
-        _ => Ok(()),
-    }
-}
-
-/// The form of the JSON output. Raised when a field changes its meaning or goes away, not when one is
-/// added. What is under `report`, `malware`, `otherMalware` and `vulnerabilities` is the answer of the
-/// service as it is.
-pub const SCHEMA_VERSION: u32 = 1;
-
-pub fn print_json(value: &serde_json::Value) -> Result<(), String> {
-    print(&format!("{value:#}\n"))
 }

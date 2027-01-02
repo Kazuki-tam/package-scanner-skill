@@ -2,7 +2,7 @@
 
 This repository has two ways to use PackageScanner from a shell:
 
-- **[`cli/`](cli/README.md)**: `package-scanner-cli`, a command line tool for people and CI, written in Rust.
+- **[`cli/`](cli/README.md)**: `pkscan`, a command line tool for people and CI, written in Rust.
   It is not released yet, and can be built from source.
 - **[`skills/package-scanner-cli/`](skills/package-scanner-cli/README.md)**: the skill
   `package-scanner-cli` for coding agents, which the rest of this page is about.
