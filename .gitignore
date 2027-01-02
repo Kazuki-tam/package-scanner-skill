@@ -28,3 +28,9 @@ credentials.json
 *.log
 # Rust
 target/
+
+# shk: appended required patterns
+secrets/**
+credentials/**
+*.mobileprovision
+*.shk-map

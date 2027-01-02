@@ -1,0 +1,51 @@
+# Checks the crates in Cargo.lock for known vulnerabilities and malware with shk. Also every day,
+# because a new advisory can be about a lockfile that did not change.
+name: Audit
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "17 19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  crates:
+    name: Crates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SHK_REPOSITORY: Kazuki-tam/security-harness-kit
+      # Change both together. The checksum is that of the archive for Linux on x64.
+      SHK_VERSION: v0.8.5
+      SHK_SHA256: 0b58eee3ce4ac15b10b5b5a0442b02b95bdde5a03cd87bfa4c8197ce637cd1c4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install shk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          asset=shk-cli-x86_64-unknown-linux-gnu.tar.xz
+          mkdir -p "$RUNNER_TEMP/shk"
+          gh release download "$SHK_VERSION" --repo "$SHK_REPOSITORY" --pattern "$asset" --dir "$RUNNER_TEMP/shk"
+          cd "$RUNNER_TEMP/shk"
+          echo "$SHK_SHA256  $asset" | sha256sum --check
+          gh attestation verify "$asset" --repo "$SHK_REPOSITORY"
+          tar -xJf "$asset"
+          echo "$PWD/${asset%.tar.xz}" >> "$GITHUB_PATH"
+
+      # A runner has no advisories of its own. When their download fails, this ends with 2 and not with a pass.
+      - name: Audit Cargo.lock
+        run: shk deps audit --update --verbose

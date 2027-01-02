@@ -36,12 +36,16 @@ exclude = [
   "**/*.woff2",
   "**/*.ttf",
   "**/*.otf",
-  "**/*.eot",
+  "**/*.eot"
 ]
 max_file_size_bytes = 1048576
 binary_detection_bytes = 8192
 follow_symlinks = false
 include_binary = false
+# artifact_exclude applies only to `shk scan --artifacts`, matched relative to
+# the scanned directory. Omit it for the built-in defaults (.git/, node_modules/, media, fonts).
+# artifact_exclude = ["**/*.map"]
+artifact_max_file_size_bytes = 33554432
 
 [rules]
 secrets = true
@@ -50,11 +54,17 @@ pii_languages = ["en", "ja"]
 env = true
 internal_terms = false
 ai_context = true
+# .env.schema resolvers whose arguments are entry names, not values.
+# Case-sensitive. Empty reports pass("…"), exec("…"), awsSecret("…").
+trusted_resolvers = []
 
 [thresholds]
 default_fail_on = "high"
 scan_fail_on = "high"
 pre_commit_fail_on = "high"
+# For `shk deps audit`, which checks the crates in Cargo.lock: every vulnerability but one of low severity
+# fails. Those and crates without a maintainer are shown alone.
+deps_fail_on = "medium"
 
 [mask]
 mode = "strict"
@@ -63,11 +73,24 @@ redaction = "match"
 # preserve_prefix = 4 # only when redaction = "partial"
 # preserve_suffix = 4
 
+# Mask tool output in AI post hooks instead of only warning (Claude Code, Codex, Copilot CLI).
+# [hooks]
+# mask_tool_output = true
+
 [action_guard]
 enabled = true
 profile = "recommended" # minimal | recommended | strict
-allow = []
+# The guard takes a path with "credentials" in it for a file of secrets. This one is the source that
+# removes credentials from addresses, and holds none.
+allow = [
+  "Read(*/src/credentials.rs)",
+  "Write(*/src/credentials.rs)",
+  "Edit(*/src/credentials.rs)",
+]
 deny = []
+# AI agent writes to shk.toml, .shk/ and AI hook settings: ask | deny | allow.
+# Applies even when the action guard is disabled.
+protected_config = "ask"
 
 # Project-specific sensitive terms. Patterns use Rust regex syntax.
 # [[custom_rules]]
@@ -89,7 +112,16 @@ required_patterns = [
   "*.p12",
   "*.mobileprovision",
   "*.log",
+  "*.shk-map"
 ]
+
+# Native env secret store (default: OS keyring). Opt in to 1Password for team vault sharing.
+# [env]
+# secret_store = "keyring" # keyring | 1password
+# project_id = "acme/backend-api" # required when secret_store = "1password"
+# redact_output = "auto" # auto | always | never: redact decrypted values in `shk env run` output
+# [env.onepassword]
+# vault = "shk-project-keys" # required when secret_store = "1password"
 
 # Allowlist / inline suppressions (spec §5.3). Prefer path-scoped rows; use value_hash only as an equality fingerprint.
 # Inline: # shk-ignore-next-line <rule_id>
