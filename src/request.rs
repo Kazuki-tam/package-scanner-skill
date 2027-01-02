@@ -3,6 +3,7 @@
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::time::Duration;
 
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::Value;
 use ureq::Agent;
 use ureq::http::{Response, Uri};
@@ -14,6 +15,12 @@ use crate::text::to_line;
 pub const DEFAULT_BASE_URL: &str = "https://www.package-scanner.dev/api";
 /// Far more than an answer about the largest lockfile the service takes.
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024 * 1024;
+/// What a value in an address may not have as it is.
+const ENCODED: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
 
 pub struct Client {
     agent: Agent,
@@ -24,6 +31,7 @@ pub struct Client {
 pub enum RequestError {
     /// The service refused the request, with the code of its answer.
     Refused {
+        status: u16,
         code: String,
         message: String,
     },
@@ -64,6 +72,36 @@ impl Client {
         read_answer(request.header("Accept", "application/json").call())
     }
 
+    /// Reads for the person whose access token this is.
+    pub fn get_as(&self, path: &str, access_token: &str) -> Result<Value, RequestError> {
+        read_answer(
+            self.agent
+                .get(self.to_address(path, &[]))
+                .header("Accept", "application/json")
+                .header("Authorization", format!("Bearer {access_token}"))
+                .call(),
+        )
+    }
+
+    pub fn post_form(&self, path: &str, fields: &[(&str, &str)]) -> Result<Value, RequestError> {
+        read_answer(
+            self.agent
+                .post(self.to_address(path, &[]))
+                .header("Accept", "application/json")
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .send(to_query(fields)),
+        )
+    }
+
+    /// An address of the service, such as one for the browser of the person.
+    pub fn to_address(&self, path: &str, query: &[(&str, &str)]) -> String {
+        let mut address = format!("{}{path}", self.base_url);
+        if !query.is_empty() {
+            address += &format!("?{}", to_query(query));
+        }
+        address
+    }
+
     /// Sends the files as a form, which takes no space for escaping, and leaves no report behind.
     pub fn analyze(&self, project: &Project) -> Result<Value, RequestError> {
         let (boundary, body) = to_form(project);
@@ -86,6 +124,15 @@ impl Client {
                 .send(&body[..]),
         )
     }
+}
+
+fn to_query(fields: &[(&str, &str)]) -> String {
+    let encode = |value| utf8_percent_encode(value, ENCODED);
+    let fields: Vec<_> = fields
+        .iter()
+        .map(|(name, value)| format!("{}={}", encode(name), encode(value)))
+        .collect();
+    fields.join("&")
 }
 
 fn to_form(project: &Project) -> (String, Vec<u8>) {
@@ -134,8 +181,10 @@ fn read_answer(result: Result<Response<ureq::Body>, ureq::Error>) -> Result<Valu
 
     if !status.is_success() {
         let answer = answer.unwrap_or_default();
-        let message = answer["message"]
-            .as_str()
+        // The sign-in names its errors as OAuth does.
+        let read =
+            |name: &str, oauth_name: &str| answer[name].as_str().or(answer[oauth_name].as_str());
+        let message = read("message", "error_description")
             .map(to_line)
             .unwrap_or_else(|| to_line(&String::from_utf8_lossy(&bytes)));
         let hint = if answer["retryable"] == true {
@@ -144,12 +193,16 @@ fn read_answer(result: Result<Response<ureq::Body>, ureq::Error>) -> Result<Valu
             ""
         };
         return Err(RequestError::Refused {
-            code: answer["code"].as_str().unwrap_or_default().to_owned(),
+            status: status.as_u16(),
+            code: read("code", "error").unwrap_or_default().to_owned(),
             message: format!(
                 "The service answered with HTTP {}: {message}{hint}",
                 status.as_u16()
             ),
         });
+    }
+    if bytes.is_empty() {
+        return Ok(Value::Null);
     }
     answer.map_err(|_| RequestError::Failed("The answer was not valid JSON".to_owned()))
 }

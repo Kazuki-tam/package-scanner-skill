@@ -20,7 +20,8 @@ pub struct Arguments {
 const EXIT_CODES: &str = "Exit codes:
   0  Everything was checked, and nothing was found that --fail-on names
   1  Malware, or a vulnerability that --fail-on names
-  2  The check could not be done, or not everything could be checked";
+  2  The check could not be done, or not everything could be checked
+  3  You have to log in first, with `pkscan login`";
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -28,6 +29,16 @@ pub enum Command {
     Scan(ScanOptions),
     /// Check one package, before you install it
     Check(CheckOptions),
+    /// Show the latest saved scan of a project of your team. Needs a login
+    Status(StatusOptions),
+    /// List the projects of your teams. Needs a login
+    Projects(ProjectsOptions),
+    /// Log in to PackageScanner with your browser, to use the projects of your teams
+    Login(LoginOptions),
+    /// End the login on this computer
+    Logout,
+    /// Show who is logged in, and what you allow pkscan
+    Whoami(WhoamiOptions),
     /// Manage the skill that tells coding agents how to use this program
     #[command(subcommand)]
     Skill(SkillCommand),
@@ -100,6 +111,39 @@ pub struct CheckOptions {
 }
 
 #[derive(Args)]
+pub struct StatusOptions {
+    /// Such as acme/web. Without it, the one that .package-scanner.json names
+    #[arg(value_name = "TEAM/PROJECT")]
+    pub project: Option<String>,
+    #[command(flatten)]
+    pub result: ResultOptions,
+}
+
+#[derive(Args)]
+pub struct ProjectsOptions {
+    /// Print the projects as JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Args)]
+pub struct LoginOptions {
+    /// Also allow pkscan to save scans. Without it, it can only read them
+    #[arg(long)]
+    pub allow_save: bool,
+    /// Wait for your browser at this port, and do not open one. For a computer that you use over SSH
+    #[arg(long, value_parser = clap::value_parser!(u16).range(1024..))]
+    pub port: Option<u16>,
+}
+
+#[derive(Args)]
+pub struct WhoamiOptions {
+    /// Print the account as JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Args)]
 pub struct ResultOptions {
     /// The least severe finding that leads to exit code 1
     #[arg(long, value_enum, default_value_t = FailOn::High, value_name = "LEVEL")]
@@ -141,6 +185,14 @@ impl ResultOptions {
 impl Connection {
     pub fn open(&self) -> Result<Client, String> {
         Client::new(&self.base_url, Duration::from_secs(self.timeout))
+    }
+
+    /// The login of a person goes to the service alone.
+    pub fn open_for_teams(&self) -> Result<Client, String> {
+        if self.base_url != DEFAULT_BASE_URL {
+            return Err("--base-url does not go with a command that needs a login".to_owned());
+        }
+        self.open()
     }
 }
 

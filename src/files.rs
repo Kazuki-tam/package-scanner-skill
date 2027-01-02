@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::credentials::remove_credentials;
-use crate::scopes::read_private_scopes;
+use crate::project_file::read_private_scopes;
 
 /// The service takes 4.5 MB for a whole request.
 pub const MAX_REQUEST_BYTES: usize = 4_500_000;

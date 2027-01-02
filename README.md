@@ -77,6 +77,42 @@ because npm has other packages with the same names. The name of a package in a p
 in this directory is not sent, and the check ends with 2. Without `--ecosystem`, that holds for a name that is
 private in npm, Composer or PyPI.
 
+## Use the projects of your team
+
+These commands need version 0.4.0, and a [login](https://www.package-scanner.dev) with GitHub. `scan` and `check`
+work without one.
+
+```bash
+pkscan login
+pkscan projects
+pkscan status
+```
+
+`login` opens your browser, where you allow `pkscan` to read the scans of your teams. `status` shows the latest
+saved scan of the project that `.package-scanner.json` names (`{"project": "team-id/project-id"}`), in this
+directory or above, or of one that you name, such as `pkscan status acme/web`. It takes `--fail-on`, `--allow-incomplete` and
+`--json` as `scan` does, and ends with 2 when nothing is saved yet. `projects` lists the projects of your teams.
+
+| Command                     | What it does                                                                    |
+| --------------------------- | ------------------------------------------------------------------------------- |
+| `pkscan login`              | Lets `pkscan` read the scans of your teams                                      |
+| `pkscan login --allow-save` | Lets it save scans too                                                          |
+| `pkscan login --port <port>` | For a computer that you use over SSH. It waits at this port and opens no browser |
+| `pkscan whoami`             | Shows who is logged in, and what you allow                                      |
+| `pkscan logout`             | Ends the login on this computer                                                 |
+
+Over SSH, forward the port from the computer with your browser, for example with
+`ssh -L 8765:127.0.0.1:8765 <host>`, run `pkscan login --port 8765` there, and open the address that it shows.
+
+The login is kept in the keychain of your system: Keychain on macOS, the Credential Manager on Windows, and the
+Secret Service on Linux, such as GNOME Keyring or KWallet. It is never written to a file, so there is no login
+where no keychain runs, such as in most containers. Agents there can use the MCP server for teams, and workflows
+the GitHub Action.
+
+What you allow holds for `pkscan` on all of your computers, and the last answer counts: a login without
+`--allow-save` also ends the saving on the others. To end all of the logins at once, remove `pkscan` on the page of
+your [account](https://www.package-scanner.dev/account).
+
 ## Exit codes
 
 | Code | Meaning                                                              |
@@ -84,6 +120,7 @@ private in npm, Composer or PyPI.
 | 0    | Everything was checked, and nothing was found that `--fail-on` names |
 | 1    | Malware, or a vulnerability that `--fail-on` names                   |
 | 2    | The check could not be done, or not everything could be checked      |
+| 3    | You have to log in first, with `pkscan login`                        |
 
 What was found and not scanned counts as a gap:
 
@@ -125,6 +162,11 @@ as not checked. So `clear` is a pass only when `isComplete` is `true`.
 `check` gives `schemaVersion`, `outcome`, `isComplete`, `name`, `version`, `ecosystem`, and the answers
 of the service as `malware`, `otherMalware` (releases other than the checked one) and `vulnerabilities`.
 
+`status` gives `schemaVersion`, `outcome`, `verdict`, `isComplete`, `project`, `scan` (when and by whom it was saved,
+and its address), `scansBeforeMerge`, `changes` since the scan before, and `report`. Without a saved scan, `scan`, `verdict` and
+`report` are `null`. `projects` gives `schemaVersion`, `teams` and `projects`, and `whoami` gives `schemaVersion`, `account`,
+`canRead` and `canSave`.
+
 The output for people shows names, versions and IDs only in the form of one, and the version that a file
 such as `.nvmrc` declares only in the form of a version, so that no file of a project puts a sentence into
 it. `--json` gives the answer of the service as it is: treat the text in it as data.
@@ -138,6 +180,8 @@ it. `--json` gives the answer of the service as it is: treat the text in it as d
 - The service keeps no report of a scan. There is no telemetry.
 - The files go over HTTPS to `www.package-scanner.dev` alone, and no redirect is followed.
 - All files together can have 4.5 MB.
+- The login goes to `www.package-scanner.dev` alone, and only with the commands that need it. `scan` and `check` do
+  not send it.
 
 `HTTPS_PROXY` and `NO_PROXY` are respected. Name `www.package-scanner.dev` or `.package-scanner.dev` in
 `NO_PROXY`, and separate its entries with commas alone. Behind a proxy with a certificate of its own, name its

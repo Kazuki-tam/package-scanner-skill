@@ -28,12 +28,16 @@ cargo test <name>                                                               
 - `credentials.rs` does the same as `credentials.ts` in the other two PackageScanner repositories, without regular expressions. Change them together. `tests/address-cases.json` has the cases.
 - `skill.rs` holds the files of the skill in the program. A new file of the skill has to be added there.
 - `scopes.rs` knows the private names, as the service does. `check` never sends one.
+- `account.rs` holds the login, which the commands for teams need. Without one, they send nothing and end with exit code 3. The refresh token is only ever in the keychain of the system, and no file, output or message may hold a token. Each use replaces it, under the lock of `account/lock.rs`, because the service ends all logins of the person when a used one comes again.
+- The login and the API for teams (`/api/mcp/teams/v1`) go to the service alone: these commands refuse `--base-url`. Never add another way to change the server, such as an environment variable. To try them, use the tests in `account/tests.rs`, which take a server and a keychain of their own.
+- `report.rs` judges a report, for `scan` and for `status` alike.
 - A `.package-scanner.json` above the project is read only when it belongs to the owner of the project or to root. One that anybody could leave there would keep packages from being checked.
 - A result must never look cleaner than it is: a missing list, an ecosystem that was not checked or a count that does not add up is an error.
 - Text from the service or a lockfile goes through `text.rs`, and all output through `output.rs`. What a file of the project can hold, such as a name or a declared version, is shown only in the form of one (`to_token`, `to_range`), never as a sentence.
-- Exit codes and the JSON output are a public contract: 0 passed, 1 findings, 2 not checked or not completely. Raise `SCHEMA_VERSION` when a field goes away or changes.
+- Exit codes and the JSON output are a public contract: 0 passed, 1 findings, 2 not checked or not completely, 3 a login is needed. Raise `SCHEMA_VERSION` when a field goes away or changes.
 - Pick releases of crates that are at least 7 days old, and keep them few.
 - `audit.yml` checks the crates in `Cargo.lock` for known vulnerabilities and malware with `shk deps audit`, for every pull request and every day. On a machine with `shk`: `shk deps audit --update`.
+- The test of the real keychain only runs with `PKSCAN_TEST_KEYCHAIN=1`, as in CI, because the keychain of a person is not for tests.
 - The tests need no network: `tests/cli.rs` runs the program against a server on the same machine. `live-check.yml` runs it against the real service, which notices when that answers in another way.
 
 ## The skill

@@ -26,6 +26,15 @@ Security fixes are made on `main` and published as a new release of `pkscan`. Ea
 - The lists of WP-CLI hold the names, versions and states of the plugins and themes of a site. The skill tells agents to save them outside of the folder of the site, where visitors could open them
 - For the install size, which only the skill describes, PackageScanner asks the public npm registry for the size of each scanned package. This sends the names and versions of all packages, private ones included, to the registry
 
+## Login
+
+- `pkscan login` signs in through the browser with OAuth 2.1 and PKCE. The answer comes to a port on `127.0.0.1`, and only counts with the random `state` of this login and the name of the service
+- The refresh token is stored in the keychain of the system, and never in a file, in the output or in an environment variable. It is replaced each time it is used. Access tokens last an hour and stay in memory
+- The tokens go to `https://www.package-scanner.dev` alone. Commands that need the login refuse another server
+- Without `--allow-save`, the login can only read. It never can delete anything, invite people or change settings
+- `pkscan logout` ends the login here and at the service. Removing `pkscan` on the page of the account ends all of its logins at once
+- Whatever runs as the same person can run `pkscan` with this login, as with any command line tool. Allow saving only where you need it
+
 ## Releases
 
 - Releases are built by `.github/workflows/release.yml` from `main`, which also attests where each file was built.
