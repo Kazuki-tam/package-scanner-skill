@@ -1,0 +1,108 @@
+# package-scanner-cli
+
+A command line tool that checks the dependencies of a project for known malware and vulnerabilities
+with [PackageScanner](https://www.package-scanner.dev). It is one program without a runtime, so
+projects of PHP, Python and WordPress need no Node.js for it.
+
+It is not released yet. Until then, build it from a clone of this repository:
+
+```bash
+cargo install --locked --path cli
+```
+
+## Scan a project
+
+```bash
+package-scanner-cli scan
+```
+
+It finds these files in the directory, and sends them to the service:
+
+- The lockfile of npm, pnpm, Yarn or Bun, with `package.json`, and `.nvmrc` or `.node-version`
+- `composer.lock`, with `.php-version`
+- `uv.lock`, `poetry.lock` or `requirements.txt`, with `.python-version`
+- `wp-includes/version.php` of a WordPress site, next to a lockfile or the lists below
+
+`--dry-run` lists them, and sends nothing. To scan other files, name them:
+
+| Option                              | What it is for                                                          |
+| ----------------------------------- | ----------------------------------------------------------------------- |
+| `--lockfile <file>`                 | Scan this lockfile, and none that is found. Repeat it for each language |
+| `--package-json <file>`             | Use this one in place of that next to the lockfile                      |
+| `--wordpress-plugins <file>`        | A `wp-plugins.json`, made with `wp plugin list --format=json`           |
+| `--wordpress-themes <file>`         | A `wp-themes.json`, made with `wp theme list --format=json`             |
+| `--dockerfile <file>`               | Checks the versions in it. Sent as it is, so it must hold no secrets    |
+| `--accepted-vulnerabilities <file>` | The list of vulnerabilities that a person accepted                      |
+| `--fail-on <level>`                 | `low`, `moderate`, `high` (default), `critical`, `malware` or `never`   |
+| `--allow-incomplete`                | Exit with 0, not with 2, when something could not be checked            |
+| `--json`                            | Print the result as JSON, see below                                     |
+
+The private scopes in `.package-scanner.json`, next to the files or in a directory above, are sent
+along, so that the service passes the names of those packages on to nobody.
+
+## Check a package before you install it
+
+```bash
+package-scanner-cli check lodash@4.17.20
+package-scanner-cli check guzzlehttp/guzzle
+package-scanner-cli check requests@2.31.0 --ecosystem pypi
+package-scanner-cli check contact-form-7@5.3.1 --ecosystem wordpress-plugins
+```
+
+Without a version, the latest release is checked. Always name the ecosystem for a package of PyPI,
+because npm has other packages with the same names.
+
+## Exit codes
+
+| Code | Meaning                                                              |
+| ---- | -------------------------------------------------------------------- |
+| 0    | Everything was checked, and nothing was found that `--fail-on` names |
+| 1    | Malware, or a vulnerability that `--fail-on` names                   |
+| 2    | The check could not be done, or not everything could be checked      |
+
+A lockfile that was found and not scanned, such as a `yarn.lock` next to a `package-lock.json`, counts as
+a gap. Other numbers are kept for later. Packages in a private scope of the project are not looked up, and do
+not count as a gap. `--fail-on never` gives 0 for every check that could be done.
+
+An outdated version of Node.js, PHP, Python, WordPress or a package manager is shown, and does not
+change the exit code.
+
+## JSON
+
+`--json` prints one object. Messages go to the standard error. `scan` gives:
+
+| Field           | Meaning                                                                   |
+| --------------- | ------------------------------------------------------------------------- |
+| `schemaVersion` | `1`. Raised when a field goes away or changes, not when one is added      |
+| `outcome`       | `passed`, `failed` or `incomplete`, as the exit code                      |
+| `verdict`       | `malicious`, `vulnerable`, `incomplete`, `review` or `clear`              |
+| `isComplete`    | Whether everything was checked, apart from packages in a private scope    |
+| `files`         | The files that were scanned, each with `kind` and `path`                  |
+| `skippedFiles`  | Files that were found and not scanned, each with `path` and `reason`      |
+| `report`        | The answer of the service as it is, with the packages that have a finding |
+
+`check` gives `schemaVersion`, `outcome`, `isComplete`, `name`, `version`, `ecosystem`, and the answers
+of the service as `malware`, `otherMalware` (releases other than the checked one) and `vulnerabilities`.
+
+## What is sent
+
+- Only files with the names above. Others, such as `.npmrc` and `.env`, are refused, and so is a link
+  to a file with another name.
+- User names, passwords and queries are taken out of the addresses in `package.json` and the lockfiles.
+- The service keeps no report of a scan. There is no telemetry.
+- The files go over HTTPS to `www.package-scanner.dev` alone, and no redirect is followed.
+- All files together can have 4.5 MB.
+
+`HTTPS_PROXY` and `NO_PROXY` are respected. Behind a proxy with a certificate of its own, name its
+file in `SSL_CERT_FILE`.
+
+## Development
+
+```bash
+cd cli
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+The tests need no network. The workflow `live-check.yml` runs the tool against the real service.

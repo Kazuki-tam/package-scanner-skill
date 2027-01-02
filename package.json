@@ -1,5 +1,5 @@
 {
-  "name": "package-scanner-skill",
+  "name": "package-scanner-cli",
   "version": "0.2.0",
   "private": true,
   "description": "Public skills repository for PackageScanner.",

@@ -1,6 +1,11 @@
-# PackageScanner Public Skill
+# PackageScanner CLI and Skill
 
-Public `skills` ecosystem repository for `package-scanner-cli`.
+This repository has two ways to use PackageScanner from a shell:
+
+- **[`cli/`](cli/README.md)**: `package-scanner-cli`, a command line tool for people and CI, written in Rust.
+  It is not released yet, and can be built from source.
+- **[`skills/package-scanner-cli/`](skills/package-scanner-cli/README.md)**: the skill
+  `package-scanner-cli` for coding agents, which the rest of this page is about.
 
 This skill helps coding agents use the public PackageScanner service to scan npm,
 Composer (PHP) and Python lockfiles, npm manifests and the plugins and themes of
@@ -14,19 +19,20 @@ You do not need a global install. Run the `skills` CLI from npm with `npx`:
 
 ```bash
 # List skills in this repository
-npx skills add Kazuki-tam/package-scanner-skill --list
+npx skills add Kazuki-tam/package-scanner-cli --list
 
 # Install the PackageScanner skill
-npx skills add Kazuki-tam/package-scanner-skill --skill package-scanner-cli
+npx skills add Kazuki-tam/package-scanner-cli --skill package-scanner-cli
 
 # Optional: global install
-npx skills add Kazuki-tam/package-scanner-skill --skill package-scanner-cli -g
+npx skills add Kazuki-tam/package-scanner-cli --skill package-scanner-cli -g
 ```
 
 ## Documentation map
 
 | Document                                                                           | Purpose                                                    |
 | ---------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| [cli/README.md](cli/README.md)                                                     | The command line tool: options, exit codes, what it sends  |
 | [LICENSE](LICENSE)                                                                 | Terms of use                                               |
 | [SECURITY.md](SECURITY.md)                                                         | Vulnerability reporting, data handling, boundaries         |
 | [CONTRIBUTING.md](CONTRIBUTING.md)                                                 | How to contribute and what to update when behavior changes |
@@ -42,6 +48,8 @@ LICENSE
 package.json
 pnpm-lock.yaml
 tsconfig.json
+cli/
+└── … Rust sources of the command line tool
 src/
 └── … TypeScript sources (compiled to the skill helper)
 skills/

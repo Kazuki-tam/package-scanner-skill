@@ -16,13 +16,13 @@
 After this repository is published to GitHub, users can install it like this:
 
 ```bash
-npx skills add Kazuki-tam/package-scanner-skill --skill package-scanner-cli
+npx skills add Kazuki-tam/package-scanner-cli --skill package-scanner-cli
 ```
 
 Or with a full Git URL:
 
 ```bash
-npx skills add https://github.com/Kazuki-tam/package-scanner-skill --skill package-scanner-cli
+npx skills add https://github.com/Kazuki-tam/package-scanner-cli --skill package-scanner-cli
 ```
 
 Local testing from this repository:
@@ -75,7 +75,7 @@ node skills/package-scanner-cli/scripts/package_scanner.js --help
 Layout of this repository (skill files live under `skills/package-scanner-cli/`):
 
 ```text
-package-scanner-skill/
+package-scanner-cli/
 ├── LICENSE
 ├── package.json
 ├── pnpm-lock.yaml
@@ -110,7 +110,7 @@ package-scanner-skill/
 ## Publish checklist
 
 - Push this repository to a public GitHub repository
-- Verify discovery with `npx skills add Kazuki-tam/package-scanner-skill --list`
-- Verify targeted install with `npx skills add Kazuki-tam/package-scanner-skill --skill package-scanner-cli -y`
+- Verify discovery with `npx skills add Kazuki-tam/package-scanner-cli --list`
+- Verify targeted install with `npx skills add Kazuki-tam/package-scanner-cli --skill package-scanner-cli -y`
 - Run `pnpm build` after changing `src/` and commit all generated files under `scripts/`
 - Keep `SKILL.md` concise and supporting docs one level deep

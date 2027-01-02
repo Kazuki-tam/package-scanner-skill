@@ -129,3 +129,74 @@ jobs:
           jq -e '.status == "ok" and (.hits | length) > 0' known.json
           node "$helper" vulnerabilities --name no-such-plugin-of-package-scanner --version 1.0 --ecosystem wordpress-plugins > unknown.json
           jq -e '.isNameUnconfirmed == true' unknown.json
+
+  cli:
+    name: The command line tool
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        working-directory: cli
+        run: |
+          cargo build --locked
+          echo "$PWD/target/debug" >> "$GITHUB_PATH"
+
+      # Nothing is installed from these files. Outside of the repository, so that no other file counts.
+      - name: Write the files of an app and a site
+        run: |
+          mkdir -p "$RUNNER_TEMP/live/app" "$RUNNER_TEMP/live/clean" "$RUNNER_TEMP/live/site"
+          cd "$RUNNER_TEMP/live"
+          cat > clean/package-lock.json <<'JSON'
+          {
+            "name": "app",
+            "lockfileVersion": 3,
+            "packages": {
+              "": { "name": "app", "dependencies": { "ms": "2.1.3" } },
+              "node_modules/ms": {
+                "version": "2.1.3",
+                "resolved": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz"
+              }
+            }
+          }
+          JSON
+          cp clean/package-lock.json app/
+          printf '%s\n' '--index-url https://user:secret@pypi.org/simple' 'num2words==0.5.15' > app/requirements.txt
+          echo '[{"name":"contact-form-7","status":"inactive","version":"5.3.1"}]' > site/wp-plugins.json
+
+      - name: Scan
+        working-directory: ${{ runner.temp }}/live
+        run: |
+          expect() {
+            code=0
+            "${@:2}" > out.txt || code=$?
+            cat out.txt
+            test "$code" = "$1"
+          }
+          expect 0 package-scanner-cli scan clean
+          grep -q 'No known malware' out.txt
+          expect 1 package-scanner-cli scan app
+          grep -q 'num2words 0.5.15 (PyPI)' out.txt
+          expect 1 package-scanner-cli scan app --json
+          jq -e '.schemaVersion == 1 and .verdict == "malicious" and (.report.ecosystems | contains(["npm", "pypi"]))' out.txt
+          expect 1 package-scanner-cli scan site --wordpress-plugins site/wp-plugins.json --fail-on low
+          grep -q 'contact-form-7 5.3.1 (WordPress plugin)' out.txt
+          grep -q 'Wordfence' out.txt
+
+      - name: Check packages
+        working-directory: ${{ runner.temp }}/live
+        run: |
+          expect() {
+            code=0
+            "${@:2}" > out.txt || code=$?
+            cat out.txt
+            test "$code" = "$1"
+          }
+          expect 0 package-scanner-cli check ms@2.1.3
+          expect 1 package-scanner-cli check num2words@0.5.15 --ecosystem pypi
+          expect 1 package-scanner-cli check lodash@4.17.20
+          expect 2 package-scanner-cli check ms@no-such-version
+          expect 2 package-scanner-cli check no-such-plugin-of-package-scanner@1.0 --ecosystem wordpress-plugins

@@ -10,7 +10,7 @@ Thanks for contributing to this repository.
 
 ## Development principles
 
-- Prefer Node.js standard library APIs over third-party packages
+- Prefer Node.js standard library APIs over third-party packages, and add few crates to `cli/`
 - Keep the helper small and readable
 - Make outbound requests explicit and bounded by timeouts
 - Do not read or transmit secrets, `.npmrc`, or environment files
@@ -33,6 +33,17 @@ node skills/package-scanner-cli/scripts/package_scanner.js health
 
 `pnpm verify:artifacts` rebuilds TypeScript and fails if generated files under `skills/package-scanner-cli/scripts/` are not committed (run `pnpm build` and commit the diff).
 
+For changes under `cli/`, which is written in Rust:
+
+```bash
+cd cli
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+Use releases of crates that are at least 7 days old, and commit `Cargo.lock`.
+
 ## Changing request behavior
 
 If a change affects what data is sent to PackageScanner:
@@ -43,6 +54,7 @@ If a change affects what data is sent to PackageScanner:
 - update `skills/package-scanner-cli/reference.md`
 - update `skills/package-scanner-cli/examples.md` (if user-facing examples or expected agent behavior change)
 - update `SECURITY.md`
+- update `cli/README.md`, when the command line tool changes
 
 ## Pull request notes
 
