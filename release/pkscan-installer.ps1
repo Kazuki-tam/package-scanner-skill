@@ -32,7 +32,8 @@
   try {
     Write-Host "Downloading pkscan $version for windows-x64"
     $archive = Join-Path $temporary "pkscan.zip"
-    Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/pkscan-windows-x64.zip" -OutFile $archive
+    # With a limit on the time, so that a connection that hangs does not hold up a build.
+    Invoke-WebRequest -UseBasicParsing -TimeoutSec 300 -Uri "$baseUrl/pkscan-windows-x64.zip" -OutFile $archive
     if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne $expected) {
       throw "The download does not match its checksum, so nothing was installed"
     }
