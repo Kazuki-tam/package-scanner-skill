@@ -5,12 +5,12 @@ use crate::args::{Connection, ScanOptions};
 use crate::files::{self, Project, Selection, Skipped};
 use crate::findings::{
     Finding, Lists, Severity, count, describe_package, format_findings, format_notices, join, list,
-    list_findings, read_list,
+    list_findings, read_list, token,
 };
 use crate::output::{SCHEMA_VERSION, print, print_json, tell};
 use crate::request::{Client, RequestError};
 use crate::scopes;
-use crate::text::{Style, paint, to_line};
+use crate::text::{Style, paint, to_line, to_range, to_token};
 
 const MAX_LISTED_PACKAGES: usize = 5;
 
@@ -308,7 +308,7 @@ fn list_gaps(answer: &Value) -> Vec<String> {
             }
             _ if is_gap(kind) => format!(
                 "Something that this version does not know ({}). Update pkscan.",
-                to_line(kind)
+                to_token(kind).unwrap_or("unreadable")
             ),
             _ => continue,
         });
@@ -324,8 +324,8 @@ fn list_advice(answer: &Value) -> Vec<String> {
         if kind == "review-package" {
             let signals: Vec<_> = list(&action["signals"])
                 .iter()
-                .filter_map(Value::as_str)
-                .map(|signal| to_line(signal).replace('-', " "))
+                .filter_map(token)
+                .map(|signal| signal.replace('-', " "))
                 .collect();
             advice.push(format!(
                 "{}: {}",
@@ -335,17 +335,16 @@ fn list_advice(answer: &Value) -> Vec<String> {
         } else if kind.starts_with("update-") && kind != "update-package" {
             let target = ["targetVersion", "safeRange"]
                 .iter()
-                .find_map(|name| action[*name].as_str());
-            let target = target.map_or(String::new(), |it| format!(", use {}", to_line(it)));
+                .find_map(|name| action[*name].as_str().and_then(to_range));
+            let target = target.map_or(String::new(), |it| format!(", use {it}"));
             let ids: Vec<_> = list(&action["advisoryIds"])
                 .iter()
-                .filter_map(Value::as_str)
-                .map(to_line)
+                .map(|id| token(id).unwrap_or("(unreadable ID)"))
                 .collect();
             let problem = if ids.is_empty() {
                 "is outdated or not fixed to a safe version".to_owned()
             } else {
-                let severity = to_line(action["severity"].as_str().unwrap_or("UNKNOWN"));
+                let severity = token(&action["severity"]).unwrap_or("UNKNOWN");
                 format!("has known vulnerabilities ({severity}: {})", join(&ids))
             };
             advice.push(format!(
@@ -355,7 +354,7 @@ fn list_advice(answer: &Value) -> Vec<String> {
         }
     }
     for entry in list(&answer["unusedAcceptances"]) {
-        let id = to_line(entry["id"].as_str().unwrap_or_default());
+        let id = token(&entry["id"]).unwrap_or("(unreadable ID)");
         advice.push(if entry["status"] == "expired" {
             format!("The acceptance of {id} has expired, so it counts again")
         } else {
@@ -365,7 +364,8 @@ fn list_advice(answer: &Value) -> Vec<String> {
     advice
 }
 
-/// Such as `Node.js 18 (engines.node)`.
+/// Such as `Node.js 18 (engines.node)`. The value is what a file of the project says, so it is only
+/// shown in the form of a version.
 fn describe_declaration(action: &Value) -> String {
     let kind = action["type"].as_str().unwrap_or_default();
     let name = match kind
@@ -373,18 +373,21 @@ fn describe_declaration(action: &Value) -> String {
         .trim_start_matches("declare-")
         .trim_end_matches("-version")
     {
-        "node" => "Node.js".to_owned(),
-        "php" => "PHP".to_owned(),
-        "python" => "Python".to_owned(),
-        "wordpress" => "WordPress".to_owned(),
-        _ => to_line(action["name"].as_str().unwrap_or("the package manager")),
+        "node" => "Node.js",
+        "php" => "PHP",
+        "python" => "Python",
+        "wordpress" => "WordPress",
+        _ => token(&action["name"]).unwrap_or("the package manager"),
     };
-    let value = to_line(action["value"].as_str().unwrap_or_default());
-    let place = action["field"].as_str().or(action["source"].as_str());
-    match place {
-        Some(place) => format!("{name} {value} ({})", to_line(place)),
-        None => format!("{name} {value}"),
+    let mut declaration = name.to_owned();
+    if let Some(value) = action["value"].as_str().filter(|it| !it.trim().is_empty()) {
+        let value = to_range(value).unwrap_or_else(|| "(unreadable value)".to_owned());
+        declaration += &format!(" {value}");
     }
+    if let Some(place) = token(&action["field"]).or(token(&action["source"])) {
+        declaration += &format!(" ({place})");
+    }
+    declaration
 }
 
 fn describe_packages(action: &Value) -> String {

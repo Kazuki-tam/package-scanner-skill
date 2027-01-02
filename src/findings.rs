@@ -156,7 +156,9 @@ fn create_finding(severity: Severity, entries: &[&Value], action: Option<&Value>
         .filter(|entry| entry["source"].is_object())
         .filter_map(|entry| entry["source"]["url"].as_str())
         .filter(|url| url.starts_with("https://"))
-        .map(to_line);
+        .map(to_line)
+        // An address has no blanks, and anything else than an address does not belong here.
+        .filter(|url| !url.contains(' '));
     Finding {
         severity,
         package: describe_package(entries[0]),
@@ -223,7 +225,7 @@ fn unique<T: PartialEq>(values: impl IntoIterator<Item = T>) -> Vec<T> {
     output
 }
 
-fn token(value: &Value) -> Option<&str> {
+pub fn token(value: &Value) -> Option<&str> {
     value.as_str().and_then(to_token)
 }
 

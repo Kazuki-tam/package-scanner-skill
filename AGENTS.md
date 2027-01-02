@@ -28,8 +28,9 @@ cargo test <name>                                                               
 - `credentials.rs` does the same as `credentials.ts` in the other two PackageScanner repositories, without regular expressions. Change them together. `tests/address-cases.json` has the cases.
 - `skill.rs` holds the files of the skill in the program. A new file of the skill has to be added there.
 - `scopes.rs` knows the private names, as the service does. `check` never sends one.
+- A `.package-scanner.json` above the project is read only when it belongs to the owner of the project or to root. One that anybody could leave there would keep packages from being checked.
 - A result must never look cleaner than it is: a missing list, an ecosystem that was not checked or a count that does not add up is an error.
-- Text from the service or a lockfile goes through `text.rs`, and all output through `output.rs`.
+- Text from the service or a lockfile goes through `text.rs`, and all output through `output.rs`. What a file of the project can hold, such as a name or a declared version, is shown only in the form of one (`to_token`, `to_range`), never as a sentence.
 - Exit codes and the JSON output are a public contract: 0 passed, 1 findings, 2 not checked or not completely. Raise `SCHEMA_VERSION` when a field goes away or changes.
 - Pick releases of crates that are at least 7 days old, and keep them few.
 - The tests need no network: `tests/cli.rs` runs the program against a server on the same machine. `live-check.yml` runs it against the real service, which notices when that answers in another way.
