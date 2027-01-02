@@ -59,6 +59,10 @@ jobs:
           rustup target add "$TARGET"
           cargo build --release --locked --target "$TARGET"
 
+      # The Mac runs the build for x64 as well.
+      - name: Run it
+        run: target/"$TARGET"/release/pkscan --version
+
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: build-${{ matrix.system }}
