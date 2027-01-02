@@ -4,7 +4,7 @@
 
 This repository holds `pkscan`, the command line tool of PackageScanner, and the `package-scanner-cli` skill for coding agents.
 
-Security fixes are applied to the latest version on the default branch. Older snapshots or private forks are not guaranteed to receive backports.
+Security fixes are made on `main` and published as a new release of `pkscan`. Earlier releases are not patched, so install the latest one.
 
 ## What this repository does
 
@@ -44,22 +44,20 @@ This repository does not attempt to:
 
 Please do not open a public issue for undisclosed security vulnerabilities.
 
-### GitHub-hosted repositories
+### Privately on GitHub
 
-Use **Security → Advisories → Report a vulnerability** on this repository so the report stays private until coordinated disclosure.
+[Report a vulnerability](https://github.com/Kazuki-tam/package-scanner-cli/security/advisories/new), which is under **Security → Advisories** of this repository. The report stays private until coordinated disclosure.
 
 Include:
 
-- affected file or document
+- affected version (`pkscan --version`), file or document
 - reproduction steps
 - expected impact
 - proof of concept if available
 
-Repository maintainers should enable [private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability) on GitHub before promoting this repository broadly.
-
 ### If you cannot use GitHub advisories
 
-Contact the repository owners through the security contact or process listed on the hosting platform (for example organization or repository **Security policy**). If none is published yet, add one before wide public distribution.
+Open an issue that only asks for a private way to reach the maintainers. Leave every detail of the vulnerability out of it.
 
 ## Secure contribution rules
 
