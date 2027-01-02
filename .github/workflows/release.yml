@@ -21,8 +21,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Here as well, so that nothing is built for it.
+      - name: Refuse a version that has a tag
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          tags="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')"
+          if grep -qxF "refs/tags/$tag" <<< "$tags"; then
+            echo "::error::$tag exists already. Raise the version in Cargo.toml."
+            exit 1
+          fi
+
   build:
     name: Build (${{ matrix.system }})
+    needs: version
     strategy:
       matrix:
         include:
@@ -198,7 +221,9 @@ jobs:
 
       # Nobody gets it before all of its files are there.
       - name: Draft the release
-        run: gh release create "$TAG" files/* --draft --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+        run: |
+          gh release create "$TAG" files/* --draft --target "$GITHUB_SHA" --title "$TAG" --generate-notes \
+            --notes "[How to install \`pkscan\`](https://github.com/$GH_REPO/blob/$TAG/README.md#install)"
 
       - name: Publish the release
         run: gh release edit "$TAG" --draft=false

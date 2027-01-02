@@ -1,6 +1,6 @@
 [package]
 name = "package-scanner-cli"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Checks npm, Composer and PyPI lockfiles, and WordPress plugins and themes, for known malware and vulnerabilities."
