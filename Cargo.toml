@@ -1,0 +1,36 @@
+[package]
+name = "package-scanner-cli"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Checks npm, Composer and PyPI lockfiles, and WordPress plugins and themes, for known malware and vulnerabilities."
+license = "MIT"
+homepage = "https://www.package-scanner.dev"
+repository = "https://github.com/Kazuki-tam/package-scanner-cli"
+keywords = ["security", "npm", "composer", "pypi", "malware"]
+categories = ["command-line-utilities"]
+# Until the first release, so that nobody publishes it by accident.
+publish = false
+
+# Short, because people type it.
+[[bin]]
+name = "pkscan"
+path = "src/main.rs"
+
+[dependencies]
+# clap brings it along too.
+anstream = "1"
+clap = { version = "4.6", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1

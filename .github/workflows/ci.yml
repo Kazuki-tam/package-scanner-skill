@@ -14,20 +14,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  validate:
+  helper:
+    name: Helper of the skill
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: helper
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: helper/package.json
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
+          cache-dependency-path: helper/pnpm-lock.yaml
 
       - run: pnpm install --frozen-lockfile
 
@@ -41,3 +48,32 @@ jobs:
 
       # Builds the helper again, and fails when the committed scripts differ from the result.
       - run: pnpm verify:artifacts
+
+  cli:
+    name: Command line tool (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # rustup comes with the runner, and installs the version in rust-toolchain.toml.
+      - run: cargo fmt --check
+
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+      - run: cargo test --locked
+        if: runner.os != 'Linux'
+
+      # Runs the tests as well, and fails below 90%.
+      - name: cargo test with coverage
+        if: runner.os == 'Linux'
+        run: |
+          rustup component add llvm-tools
+          cargo install --locked cargo-llvm-cov@0.9.4
+          cargo llvm-cov --locked --fail-under-lines 90 --fail-under-functions 90 --fail-under-regions 90

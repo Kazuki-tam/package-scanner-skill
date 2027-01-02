@@ -1,0 +1,56 @@
+//! Checks the dependencies of a project with the PackageScanner service.
+
+mod args;
+mod check;
+mod credentials;
+mod files;
+mod findings;
+mod output;
+mod request;
+mod scan;
+mod scopes;
+mod text;
+
+use std::process::ExitCode;
+
+use clap::Parser;
+
+use args::{Arguments, Command};
+
+/// What a command found out. A problem that kept it from doing so is an `Err`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Passed,
+    /// Something was found that `--fail-on` names.
+    Failed,
+    /// Nothing was found, but not everything could be checked, and somebody has to know.
+    Incomplete,
+}
+
+impl Outcome {
+    pub fn id(self) -> &'static str {
+        match self {
+            Outcome::Passed => "passed",
+            Outcome::Failed => "failed",
+            Outcome::Incomplete => "incomplete",
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    // An error of the command line ends the program with 2 as well.
+    let arguments = Arguments::parse();
+    let result = match &arguments.command {
+        Command::Scan(options) => scan::run(options, &arguments.connection),
+        Command::Check(options) => check::run(options, &arguments.connection),
+    };
+    match result {
+        Ok(Outcome::Passed) => ExitCode::SUCCESS,
+        Ok(Outcome::Failed) => ExitCode::from(1),
+        Ok(Outcome::Incomplete) => ExitCode::from(2),
+        Err(message) => {
+            output::tell(&format!("error: {message}"));
+            ExitCode::from(2)
+        }
+    }
+}

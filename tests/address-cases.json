@@ -1,0 +1,52 @@
+[
+  {
+    "name": "package.json",
+    "content": "{\"dependencies\":{\"app\":\"git+https://user:secret@git.example/acme/app.git#v1\"}}",
+    "expected": "{\"dependencies\":{\"app\":\"git+https://git.example/acme/app.git#v1\"}}"
+  },
+  {
+    "name": "a script in package.json",
+    "content": "{\"scripts\":{\"get\":\"curl \\\"https://u:secret@x.example/a?token=secret\\\" -o a\"}}",
+    "expected": "{\"scripts\":{\"get\":\"curl \\\"https://x.example/a\\\" -o a\"}}"
+  },
+  {
+    "name": "escaped slashes",
+    "content": "{\"url\":\"https:\\/\\/u:secret@x.example\\/a.zip?a=1\\u0026token=secret\"}",
+    "expected": "{\"url\":\"https:\\/\\/x.example\\/a.zip\"}"
+  },
+  {
+    "name": "package-lock.json",
+    "content": "{\"resolved\":\"https://x.example/@acme/app/-/app-1.0.0.tgz?sig=secret\",\"integrity\":\"sha512-a\"}",
+    "expected": "{\"resolved\":\"https://x.example/@acme/app/-/app-1.0.0.tgz\",\"integrity\":\"sha512-a\"}"
+  },
+  {
+    "name": "a map of pnpm-lock.yaml",
+    "content": "    resolution: {tarball: https://x.example/a.tgz?sig=secret, integrity: sha512-a}",
+    "expected": "    resolution: {tarball: https://x.example/a.tgz, integrity: sha512-a}"
+  },
+  {
+    "name": "the end of a map",
+    "content": "    resolution: {tarball: https://x.example/a.tgz?sig=secret}",
+    "expected": "    resolution: {tarball: https://x.example/a.tgz}"
+  },
+  {
+    "name": "a key of pnpm-lock.yaml with peers",
+    "content": "  app@https://x.example/a.tgz?sig=secret(react@19.0.0):",
+    "expected": "  app@https://x.example/a.tgz(react@19.0.0):"
+  },
+  {
+    "name": "yarn.lock",
+    "content": "  resolved \"https://registry.yarnpkg.com/a/-/a-1.0.0.tgz?token=secret#abc\"",
+    "expected": "  resolved \"https://registry.yarnpkg.com/a/-/a-1.0.0.tgz#abc\""
+  },
+  {
+    "name": "an encoded address of Yarn 2+",
+    "content": "\"a@npm:1.0.0::__archiveUrl=https%3A%2F%2Fu%3Asecret%40x.example%2F%40b%2Fa.tgz%3Ftoken%3Dsecret\"",
+    "expected": "\"a@npm:1.0.0::__archiveUrl=https%3A%2F%2Fx.example%2F%40b%2Fa.tgz\""
+  },
+  {
+    "name": "what is no address",
+    "content": "{\"a\":\"npm:@acme/a@1.0.0\",\"b\":\"git@github.com:acme/b.git\",\"c\":\"https?://c\",\"d\":\"a?b\"}",
+    "expected": "{\"a\":\"npm:@acme/a@1.0.0\",\"b\":\"git@github.com:acme/b.git\",\"c\":\"https?://c\",\"d\":\"a?b\"}"
+  }
+]

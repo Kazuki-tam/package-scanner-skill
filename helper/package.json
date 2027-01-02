@@ -1,8 +1,8 @@
 {
-  "name": "package-scanner-skill",
+  "name": "package-scanner-helper",
   "version": "0.2.0",
   "private": true,
-  "description": "Public skills repository for PackageScanner.",
+  "description": "The Node.js helper of the skill, until pkscan replaces it.",
   "license": "MIT",
   "scripts": {
     "check": "pnpm lint && pnpm format:check && pnpm test:coverage",

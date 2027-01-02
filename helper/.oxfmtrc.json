@@ -6,11 +6,5 @@
   "singleQuote": false,
   "tabWidth": 2,
   "trailingComma": "all",
-  "ignorePatterns": [
-    ".claude/",
-    ".cursor/",
-    "node_modules/",
-    "coverage/",
-    "skills/package-scanner-cli/scripts/"
-  ]
+  "ignorePatterns": ["node_modules/", "coverage/"]
 }

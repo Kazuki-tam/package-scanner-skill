@@ -31,3 +31,5 @@ credentials.json
 # OS and editor noise
 .DS_Store
 *.log
+# Rust
+target/
