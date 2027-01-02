@@ -215,6 +215,7 @@ fn check_coverage(project: &Project, answer: &Value) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     use clap::Parser;
@@ -232,20 +233,26 @@ mod tests {
     fn options(arguments: &[&str]) -> ScanOptions {
         let arguments = [&["pkscan", "scan", "--save"], arguments].concat();
         match Arguments::parse_from(arguments).command {
-            Command::Scan(options) => options,
+            Command::Scan(options) => *options,
             _ => unreachable!(),
         }
     }
 
     fn collect() -> Project {
-        let folder = std::env::temp_dir().join(format!("pkscan-save-{}", std::process::id()));
+        // One for each call, because the tests run at the same time.
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let count = COUNT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("pkscan-save-{}-{count}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
         std::fs::create_dir_all(folder.join(".git")).unwrap();
         std::fs::write(folder.join("package-lock.json"), "{}").unwrap();
-        files::collect(&Selection {
-            directory: folder,
+        let project = files::collect(&Selection {
+            directory: folder.clone(),
             ..Selection::default()
         })
-        .unwrap()
+        .unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
+        project
     }
 
     fn connect(url: &str) -> Client {
