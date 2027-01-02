@@ -681,10 +681,14 @@ fn find_manager(files: &[ProjectFile]) -> Option<String> {
 }
 
 fn describe_nothing_found(selection: &Selection, skipped: &[Skipped]) -> String {
-    let directory = selection.directory.display();
     if let Some(Skipped { path, reason }) = skipped.first() {
         return format!("Nothing to scan. {}: {reason}.", path.display());
     }
+    let directory = if selection.directory == Path::new(".") {
+        "this directory".to_owned()
+    } else {
+        selection.directory.display().to_string()
+    };
     format!("No lockfile found in {directory}. Name one with --lockfile, or another directory.")
 }
 

@@ -8,6 +8,7 @@ mod browser;
 mod callback;
 mod keychain;
 mod lock;
+mod page;
 
 use std::path::PathBuf;
 use std::thread::sleep;

@@ -6,8 +6,9 @@ use serde_json::{Value, json};
 
 use crate::account::Session;
 use crate::args::{Connection, InitOptions, ProjectsOptions, StatusOptions};
+use crate::files::{Selection, collect};
 use crate::findings::{count, list, token};
-use crate::output::{SCHEMA_VERSION, print, print_json};
+use crate::output::{SCHEMA_VERSION, print, print_json, tell};
 use crate::project_file::{
     NAME, read_own_project, read_private_scopes, require_project, write_project,
 };
@@ -37,9 +38,25 @@ pub fn show_status(options: &StatusOptions, connection: &Connection) -> Result<O
 pub fn init(options: &InitOptions, connection: &Connection) -> Result<Outcome, Failure> {
     let client = connection.open_for_teams()?;
     let project = find_project(&Session::open(&client)?, &options.project)?;
-    write_project(Path::new("."), &options.project)?;
+    let here = Path::new(".");
+    write_project(here, &options.project)?;
     print(&format!("{NAME} now names the project {}\n", project.name))?;
+    if let Some(reason) = find_obstacle(here) {
+        tell(&format!(
+            "warning: There is nothing to scan here yet. {reason}"
+        ));
+    }
     Ok(Outcome::Passed)
+}
+
+/// Why nothing can be scanned here yet. The project belongs to the lockfile next to its file, so this
+/// can be the wrong directory.
+fn find_obstacle(directory: &Path) -> Option<String> {
+    let selection = Selection {
+        directory: directory.to_owned(),
+        ..Selection::default()
+    };
+    collect(&selection).err()
 }
 
 pub struct ListedProject {
@@ -201,7 +218,8 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{
-        describe_scan, format_projects, read_latest, require_project, show, write_project,
+        describe_scan, find_obstacle, format_projects, read_latest, require_project, show,
+        write_project,
     };
     use crate::Outcome;
     use crate::account::Session;
@@ -316,6 +334,10 @@ mod tests {
 
         // Another project is not replaced.
         write_project(&folder, "acme/web").unwrap();
+        let obstacle = find_obstacle(&folder).unwrap();
+        assert!(obstacle.contains("No lockfile found"), "{obstacle}");
+        std::fs::write(folder.join("package-lock.json"), "{}").unwrap();
+        assert_eq!(find_obstacle(&folder), None);
         let error = write_project(&folder, "acme/api").unwrap_err();
         assert!(error.contains("names the project acme/web"));
 
