@@ -9,6 +9,7 @@ use crate::findings::{
     read_list,
 };
 use crate::output::{SCHEMA_VERSION, print, print_json};
+use crate::request::{Client, RequestError};
 use crate::scopes::{is_private, read_private_scopes};
 use crate::text::{Style, paint, to_line, to_token};
 
@@ -42,21 +43,36 @@ pub fn run(options: &CheckOptions, connection: &Connection) -> Result<Outcome, S
 
     // A release that was taken down leads nowhere, but the list of malware still has it.
     let checked = release.or(version);
-    let malware = if is_wordpress {
+    let mut malware = if is_wordpress {
         Value::Null
     } else {
         ask("/malware-db/search", checked)?
     };
+    // For a tag or a range, the service names every entry of the package. Which one it leads to is
+    // not known, unless all releases are malware.
+    let mut others = Value::Null;
+    if version.is_some() && !is_resolved && !is_wordpress {
+        let hits = read_list(&malware, "hits")?;
+        let (matching, rest): (Vec<Value>, Vec<Value>) =
+            hits.iter().cloned().partition(|hit| hit["version"] == "*");
+        others = malware.clone();
+        others["hits"] = Value::from(rest);
+        malware["hits"] = Value::from(matching);
+    }
     let malware_hits = match &malware {
         Value::Null => &[],
         answer => read_list(answer, "hits")?,
     };
-    // Somebody who names no exact version may get another release.
-    let is_exact = version.is_some() && is_resolved;
-    let others = if !is_wordpress && !is_exact && checked.is_some() && malware_hits.is_empty() {
-        ask("/malware-db/search", None)?
-    } else {
-        Value::Null
+    // Somebody who names no version may get another release than the latest one.
+    if !is_wordpress && version.is_none() && release.is_some() && malware_hits.is_empty() {
+        others = ask("/malware-db/search", None)?;
+    }
+    // The service does not tell whether an exact release exists, such as one that an agent made up.
+    let is_confirmed = match (version, release) {
+        (Some(_), Some(release)) if !is_wordpress && malware_hits.is_empty() => {
+            is_published(&client, name, release, options.ecosystem)?
+        }
+        _ => true,
     };
 
     let listed: Vec<Value> = malware_hits
@@ -76,7 +92,12 @@ pub fn run(options: &CheckOptions, connection: &Connection) -> Result<Outcome, S
         },
         &Value::Null,
     );
-    let gaps = list_gaps(&vulnerabilities, &malware, &others);
+    let mut gaps = list_gaps(&vulnerabilities, &malware, &others);
+    if !is_confirmed {
+        gaps.push(
+            "The registry does not confirm that there is such a release. Check the name and the version before you install it.".to_owned(),
+        );
+    }
 
     let outcome = options.result.judge(&findings, gaps.is_empty());
 
@@ -129,6 +150,27 @@ fn split_package(value: &str) -> Result<(&str, Option<&str>), String> {
         );
     }
     Ok((name, version))
+}
+
+/// Whether the registry has the release. No answer counts as a no.
+fn is_published(
+    client: &Client,
+    name: &str,
+    release: &str,
+    ecosystem: Option<Ecosystem>,
+) -> Result<bool, String> {
+    let mut query = vec![("name", name), ("version", release)];
+    query.extend(ecosystem.map(|it| ("ecosystem", it.id())));
+    match client.get("/package/metadata", &query) {
+        // For a release that npm does not have, the answer is about the latest one. Composer and
+        // PyPI can spell the same version in another way, so only a missing package shows there.
+        Ok(metadata) => {
+            let is_npm = metadata["ecosystem"].as_str().is_none_or(|it| it == "npm");
+            Ok(!is_npm || metadata["version"] == release)
+        }
+        Err(RequestError::Refused { .. }) => Ok(false),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 /// What keeps the answers from being a clean result.

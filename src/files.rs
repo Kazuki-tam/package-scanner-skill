@@ -20,8 +20,9 @@ const NPM_LOCKFILES: [(&str, &str); 6] = [
     ("yarn.lock", "yarn"),
     ("bun.lock", "bun"),
 ];
-/// The same. A requirements.txt next to one of the others is mostly made from it.
-const PYTHON_LOCKFILES: [&str; 3] = ["uv.lock", "poetry.lock", "requirements.txt"];
+/// The same. A requirements.txt next to one of them is mostly made from it.
+const PYTHON_LOCKFILES: [&str; 2] = ["uv.lock", "poetry.lock"];
+const REQUIREMENTS_FILE: &str = "requirements.txt";
 /// Lockfiles that the service cannot read, and what to do about each.
 const UNREADABLE_LOCKFILES: [(&str, &str); 4] = [
     (
@@ -107,7 +108,7 @@ impl Kind {
     fn accepted_names(self) -> &'static str {
         match self {
             Kind::Lockfile => {
-                "package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, composer.lock, uv.lock, poetry.lock or requirements.txt"
+                "package-lock.json, npm-shrinkwrap.json, pnpm-lock.yaml, yarn.lock, bun.lock, composer.lock, uv.lock, poetry.lock or requirements.txt"
             }
             Kind::PackageJson => "package.json",
             Kind::ComposerLock => "composer.lock",
@@ -329,9 +330,12 @@ fn find_files(
     if npm.is_empty() {
         skip_manifest(directory, "package.json", skipped)?;
         // The service would miss the lockfile of one that needs none.
-        files.retain(|file| {
-            file.kind != Kind::PackageJson || has_dependencies("package.json", &file.content)
-        });
+        if !skipped
+            .iter()
+            .any(|it| file_name(&it.path) == "package.json")
+        {
+            files.retain(|file| file.kind != Kind::PackageJson);
+        }
     }
 
     let composer = join(directory, "composer.lock");
@@ -342,23 +346,24 @@ fn find_files(
         skip_manifest(directory, "composer.json", skipped)?;
     }
 
-    let python = find_existing(directory, PYTHON_LOCKFILES);
-    if let Some(path) = python.first() {
-        let is_guessed = is_requirements_file(&file_name(path));
-        let file = read_file(path, Kind::PythonLock)?;
-        // Without a line that says something, one that nobody named is no reason to fail.
-        if !is_guessed || has_requirement(&file.content) {
-            files.push(ProjectFile {
-                is_guessed,
-                ..refuse_empty(file)?
-            });
-            push_if_exists(files, directory, Kind::PythonVersion)?;
-        }
-        let locks: Vec<_> = python
-            .into_iter()
-            .filter(|path| !is_requirements_file(&file_name(path)))
-            .collect();
+    let locks = find_existing(directory, PYTHON_LOCKFILES);
+    let requirements = join(directory, REQUIREMENTS_FILE);
+    let python = if let Some(path) = locks.first() {
         skip_others(&locks, skipped);
+        Some(read_found(path, Kind::PythonLock)?)
+    } else if is_there(&requirements) {
+        let file = read_file(&requirements, Kind::PythonLock)?;
+        // Without a line that says something, one that nobody named is no reason to fail.
+        has_requirement(&file.content).then_some(ProjectFile {
+            is_guessed: true,
+            ..file
+        })
+    } else {
+        None
+    };
+    if let Some(file) = python {
+        files.push(file);
+        push_if_exists(files, directory, Kind::PythonVersion)?;
     } else if !is_there(&join(directory, "Pipfile.lock")) {
         for name in ["pyproject.toml", "Pipfile"] {
             skip_manifest(directory, name, skipped)?;
@@ -374,10 +379,16 @@ fn find_files(
 /// Without a lockfile, nothing tells which releases get installed.
 fn skip_manifest(directory: &Path, name: &str, skipped: &mut Vec<Skipped>) -> Result<(), String> {
     let path = join(directory, name);
-    if is_there(&path) && has_dependencies(name, &read_text(&path)?) {
+    if !is_there(&path) {
+        return Ok(());
+    }
+    // One that cannot be read must not look like one without dependencies.
+    let has_dependencies = has_dependencies(name, &read_text(&path)?)
+        .map_err(|problem| format!("{}: {problem}", path.display()))?;
+    if has_dependencies {
         skipped.push(Skipped {
             path,
-            reason: "It names dependencies, but there is no lockfile that tells their releases. Make one with its package manager".to_owned(),
+            reason: "It names dependencies, but there is no lockfile that tells their releases. Make one with its package manager, or name the other lockfiles with --lockfile to leave this out".to_owned(),
         });
     }
     Ok(())
@@ -417,44 +428,60 @@ pub fn is_there(path: &Path) -> bool {
 }
 
 /// Whether a manifest names packages that get installed for the project itself.
-fn has_dependencies(name: &str, content: &str) -> bool {
+fn has_dependencies(name: &str, content: &str) -> Result<bool, &'static str> {
     let sections: &[&str] = match name {
         "package.json" => &["dependencies", "devDependencies", "optionalDependencies"],
         "composer.json" => &["require", "require-dev"],
-        _ => return has_toml_dependencies(content),
+        _ => return Ok(has_toml_dependencies(content)),
     };
-    let manifest: Value = serde_json::from_str(content).unwrap_or_default();
-    sections
+    let manifest: Value =
+        serde_json::from_str(content).map_err(|_| "the file is not valid JSON")?;
+    Ok(sections
         .iter()
         .filter_map(|section| manifest[*section].as_object())
         .flat_map(|packages| packages.keys())
         // Composer also names PHP and its extensions there, which have no vendor.
-        .any(|package| name != "composer.json" || package.contains('/'))
+        .any(|package| name != "composer.json" || package.contains('/')))
 }
 
-/// Looks for the sections of a pyproject.toml or a Pipfile that name packages, and have an entry.
-/// Many projects have a pyproject.toml for the settings of their tools alone.
+/// Looks for the lists of packages in a pyproject.toml or a Pipfile, and for an entry in them. Many
+/// projects have a pyproject.toml for the settings of their tools alone.
 fn has_toml_dependencies(content: &str) -> bool {
-    let mut is_list = false;
-    content.lines().map(str::trim).any(|line| {
-        if line.is_empty() || line.starts_with('#') {
-            return false;
+    let has_text = |value: &str| value.contains(['"', '\'']);
+    let mut section = "";
+    let mut is_in_list = false;
+    for line in content.lines() {
+        // A name comes before any `#` of its address.
+        let line = line.split('#').next().unwrap_or_default().trim();
+        if is_in_list {
+            if has_text(line) {
+                return true;
+            }
+            is_in_list = !line.contains(']');
+        } else if let Some(header) = line.strip_prefix('[') {
+            section = header.split(']').next().unwrap_or_default().trim();
+        } else if let Some((key, value)) = line.split_once('=') {
+            let (key, value) = (key.trim(), value.trim());
+            let is_about_packages = match section {
+                "project" => key == "dependencies",
+                "tool.uv" => key == "dev-dependencies",
+                "project.optional-dependencies" | "dependency-groups" => true,
+                "packages" | "dev-packages" => true,
+                _ => {
+                    section.starts_with("tool.poetry.")
+                        && section.ends_with("dependencies")
+                        && key != "python"
+                }
+            };
+            if is_about_packages {
+                if !value.starts_with('[') || has_text(value) {
+                    return true;
+                }
+                is_in_list = !value.contains(']');
+            }
         }
-        if let Some(header) = line.strip_prefix('[') {
-            let header = header.split(']').next().unwrap_or_default();
-            is_list = matches!(
-                header,
-                "packages" | "dev-packages" | "dependency-groups" | "project.optional-dependencies"
-            ) || (header.starts_with("tool.poetry.") && header.ends_with("dependencies"));
-            return false;
-        }
-        let Some((key, value)) = line.split_once('=') else {
-            return false;
-        };
-        let (key, value) = (key.trim(), value.trim());
-        let is_entry = is_list && key != "python";
-        (is_entry || key == "dependencies") && value.replace(' ', "") != "[]"
-    })
+    }
+    false
 }
 
 fn push_if_exists(
@@ -691,7 +718,31 @@ mod tests {
                 false,
             ),
             ("pyproject.toml", "[project]\ndependencies = [\"a\"]", true),
-            ("pyproject.toml", "[project]\ndependencies = [ ]", false),
+            (
+                "pyproject.toml",
+                "[project]\ndependencies = [ ] # \"a\"",
+                false,
+            ),
+            (
+                "pyproject.toml",
+                "[project]\ndependencies = [\n]\nname = \"a\"",
+                false,
+            ),
+            (
+                "pyproject.toml",
+                "[project]\ndependencies = [\n  # none yet\n  'a',\n]",
+                true,
+            ),
+            (
+                "pyproject.toml",
+                "[tool.hatch.envs.default]\ndependencies = [\"a\"]",
+                false,
+            ),
+            (
+                "pyproject.toml",
+                "[tool.uv]\ndev-dependencies = [\"a\"]",
+                true,
+            ),
             ("pyproject.toml", "[dependency-groups]\ndev = [\"a\"]", true),
             (
                 "pyproject.toml",
@@ -704,7 +755,7 @@ mod tests {
                 true,
             ),
         ] {
-            assert_eq!(has_dependencies(name, content), expected, "{content}");
+            assert_eq!(has_dependencies(name, content), Ok(expected), "{content}");
         }
     }
 }

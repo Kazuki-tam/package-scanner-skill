@@ -53,7 +53,8 @@ pkscan check requests@2.31.0 --ecosystem pypi
 pkscan check contact-form-7@5.3.1 --ecosystem wordpress-plugins
 ```
 
-Without a version, the latest release is checked. Always name the ecosystem for a package of PyPI,
+Without a version, the latest release is checked. A release that the registry does not confirm, such as
+one with a name that an agent made up, ends with 2. Always name the ecosystem for a package of PyPI,
 because npm has other packages with the same names. The name of a package in a private scope of the project
 in this directory is not sent, and the check ends with 2.
 
@@ -71,6 +72,8 @@ What was found and not scanned counts as a gap:
   `requirements.txt` next to a `uv.lock` or a `poetry.lock` is taken for an export of it, and is none
 - A lockfile that the service cannot read, such as `bun.lockb` or `Pipfile.lock`
 - A `package.json`, `composer.json`, `pyproject.toml` or `Pipfile` that names dependencies and has no lockfile
+- A `requirements.txt` that does not tell which package brought another in, such as one of `pip freeze`. Make it
+  with `uv export` or pip-compile
 - A WordPress site without the lists of its plugins and themes
 
 To leave something out on purpose, name the files to scan with `--lockfile`.
@@ -103,7 +106,7 @@ of the service as `malware`, `otherMalware` (releases other than the checked one
 ## What is sent
 
 - Only files with the names above. Others, such as `.npmrc` and `.env`, are refused, and so is a link
-  to a file with another name.
+  to one of them.
 - User names, passwords and queries are taken out of the addresses in `package.json` and the lockfiles.
 - The service keeps no report of a scan. There is no telemetry.
 - The files go over HTTPS to `www.package-scanner.dev` alone, and no redirect is followed.

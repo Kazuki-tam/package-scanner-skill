@@ -466,6 +466,8 @@ fn refuses_files_that_it_must_not_send() {
         ),
         ("broken/yarn.lock", "a"),
         ("broken/.package-scanner.json", "{"),
+        ("comma/yarn.lock", "a"),
+        ("comma/composer.json", r#"{"require":{"a/b":"1"},}"#),
         ("manifest/package.json", "{}"),
         ("two/yarn.lock", "a"),
         ("object.json", "{}"),
@@ -509,6 +511,7 @@ fn refuses_files_that_it_must_not_send() {
         (vec!["together"], "larger than the limit"),
         (vec!["folder"], "Not a regular file"),
         (vec!["broken"], "not valid JSON"),
+        (vec!["comma"], "the file is not valid JSON"),
         (vec!["empty"], "The file is empty"),
         (vec!["scopes"], "privateScopes must be"),
         (vec!["manifest"], "No lockfile found in manifest"),
@@ -734,22 +737,44 @@ fn checks_the_release_that_a_package_leads_to() {
     let unresolved =
         json!({"name": "app", "version": null, "status": "version-unresolved", "hits": []});
     let elsewhere = json!({"hits": [{"version": "1.0.0"}, {"version": "1.0.1"}]});
-    let (url, _requests) = serve(vec![
-        (200, unresolved.clone()),
-        (200, unlisted),
-        (200, elsewhere.clone()),
-    ]);
+    let (url, _requests) = serve(vec![(200, unresolved.clone()), (200, elsewhere.clone())]);
     let output = run(&folder.0, &url, &["check", "app@next"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(stdout(&output).contains("There is no such release"));
     assert!(stdout(&output).contains("2 other releases of this package are malware: 1.0.0, 1.0.1"));
 
-    // Taken down altogether, so that no release is left, or not the one that is named.
-    for package in ["app", "app@1.0.0"] {
-        let (url, _requests) = serve(vec![(200, unresolved.clone()), (200, elsewhere.clone())]);
+    // Taken down altogether, or malware in every release.
+    for (package, hits) in [
+        ("app", elsewhere),
+        ("app@next", json!({"hits": [{"version": "*"}]})),
+    ] {
+        let (url, _requests) = serve(vec![(200, unresolved.clone()), (200, hits)]);
         let output = run(&folder.0, &url, &["check", package]);
         assert_eq!(output.status.code(), Some(1), "{package}");
-        assert!(stdout(&output).contains("MALWARE  app 1.0.0 (npm)"));
+        assert!(stdout(&output).contains("MALWARE  app "));
+    }
+
+    // An exact version passes only when the registry has it.
+    let exact = json!({"name": "app", "version": "1.0.0", "status": "ok", "hits": []});
+    for (status, metadata, code) in [
+        (200, json!({"version": "1.0.0"}), 0),
+        (200, json!({"version": "2.0.0"}), 2),
+        (200, json!({"version": "1.0", "ecosystem": "pypi"}), 0),
+        (
+            404,
+            json!({"code": "PACKAGE_NOT_FOUND", "message": "No"}),
+            2,
+        ),
+    ] {
+        let (url, requests) = serve(vec![
+            (200, exact.clone()),
+            (200, json!({"hits": []})),
+            (status, metadata),
+        ]);
+        let output = run(&folder.0, &url, &["check", "app@1.0.0"]);
+        assert_eq!(output.status.code(), Some(code), "{}", stdout(&output));
+        let last = requests.iter().last().unwrap().line;
+        assert!(last.contains("/package/metadata?name=app&version=1.0.0 "));
     }
 }
 

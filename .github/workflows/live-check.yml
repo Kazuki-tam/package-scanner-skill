@@ -198,4 +198,6 @@ jobs:
           expect 1 pkscan check num2words@0.5.15 --ecosystem pypi
           expect 1 pkscan check lodash@4.17.20
           expect 2 pkscan check ms@no-such-version
+          expect 2 pkscan check ms@99.99.99
+          expect 2 pkscan check react@next
           expect 2 pkscan check no-such-plugin-of-package-scanner@1.0 --ecosystem wordpress-plugins
