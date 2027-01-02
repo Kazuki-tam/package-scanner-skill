@@ -665,7 +665,7 @@ fn names_the_lockfiles_that_it_leaves_out() {
             ("wp-includes/version.php", "<?php"),
             "Pass the list of its plugins with --wordpress-plugins",
         ),
-        (("README.md", "a"), "No lockfile found in ."),
+        (("README.md", "a"), "No lockfile found in this directory."),
     ] {
         let output = run(&Folder::new(&[file]).0, NOWHERE, &["scan"]);
         assert_eq!(output.status.code(), Some(2));
