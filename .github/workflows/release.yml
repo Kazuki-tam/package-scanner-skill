@@ -59,6 +59,8 @@ jobs:
     timeout-minutes: 20
     env:
       TARGET: ${{ matrix.target }}
+      # Without it, libdbus calls functions of GCC that are not in a static build with musl.
+      CFLAGS_aarch64_unknown_linux_musl: -mno-outline-atomics
     defaults:
       run:
         shell: bash
