@@ -1,0 +1,237 @@
+# Publishes pkscan on GitHub and npm. Start it by hand on main, after the version in Cargo.toml was
+# raised there. A pull request that changes how a release is made runs everything but the last job.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      npm:
+        description: Publish on npm too
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - release/**
+      - npm/**
+      - Cargo.toml
+      - Cargo.lock
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.system }})
+    strategy:
+      matrix:
+        include:
+          - { system: darwin-arm64, os: macos-latest, target: aarch64-apple-darwin }
+          - { system: darwin-x64, os: macos-latest, target: x86_64-apple-darwin }
+          # Without a library of the system, so that one build runs on every Linux.
+          - { system: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { system: linux-x64, os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { system: windows-x64, os: windows-latest, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the C compiler for a static build
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends musl-tools
+
+      - name: Build
+        env:
+          # The program needs no C++ runtime to be installed then.
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          rustup target add "$TARGET"
+          cargo build --release --locked --target "$TARGET"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: build-${{ matrix.system }}
+          path: |
+            target/${{ matrix.target }}/release/pkscan
+            target/${{ matrix.target }}/release/pkscan.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  package:
+    name: Package
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: build-*
+          path: builds
+
+      - name: Check the scripts
+        run: shellcheck release/*.sh
+
+      - name: Put the files together
+        run: |
+          for system in builds/build-*; do mv "$system" "builds/${system#builds/build-}"; done
+          release/package.sh builds files
+          cat files/SHA256SUMS
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release
+          path: files
+          if-no-files-found: error
+          retention-days: 7
+
+  try:
+    name: Install (${{ matrix.os }})
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, ubuntu-24.04-arm, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      PKSCAN_DOWNLOAD_URL: http://127.0.0.1:8123
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release
+          path: files
+
+      - name: Install with the script, and refuse another content
+        if: runner.os != 'Windows'
+        run: |
+          python3 -m http.server 8123 --bind 127.0.0.1 --directory files > server.log 2>&1 &
+          for attempt in 1 2 3 4 5; do curl -fsS "$PKSCAN_DOWNLOAD_URL/SHA256SUMS" && break; sleep 1; done
+          export PKSCAN_INSTALL_DIR="$RUNNER_TEMP/a folder"
+          for attempt in first again; do sh files/pkscan-installer.sh; done
+          "$PKSCAN_INSTALL_DIR/pkscan" --version
+          export PKSCAN_INSTALL_DIR="$RUNNER_TEMP/refused"
+          for file in files/pkscan-*.tar.gz; do echo changed >> "$file"; done
+          if sh files/pkscan-installer.sh || [ -e "$PKSCAN_INSTALL_DIR" ]; then exit 1; fi
+
+      - name: Install with the script, and refuse another content
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $server = Start-Process python -ArgumentList "-m http.server 8123 --bind 127.0.0.1 --directory files" -PassThru
+          foreach ($attempt in 1..10) {
+            try { Invoke-WebRequest -UseBasicParsing "$env:PKSCAN_DOWNLOAD_URL/SHA256SUMS" | Out-Null; break } catch { Start-Sleep 1 }
+          }
+          $env:PKSCAN_INSTALL_DIR = "$env:RUNNER_TEMP\a folder"
+          foreach ($attempt in 1..2) {
+            Get-Content -Raw files\pkscan-installer.ps1 | Invoke-Expression
+          }
+          pkscan --version
+          if ($LASTEXITCODE -ne 0) { throw "pkscan does not run" }
+          $path = [Environment]::GetEnvironmentVariable("Path", "User") -split ";"
+          if (@($path | Where-Object { $_ -eq $env:PKSCAN_INSTALL_DIR }).Count -ne 1) { throw "PATH: $path" }
+
+          $env:PKSCAN_INSTALL_DIR = "$env:RUNNER_TEMP\refused"
+          Add-Content files\pkscan-windows-x64.zip "changed"
+          $isRefused = $false
+          try { Get-Content -Raw files\pkscan-installer.ps1 | Invoke-Expression } catch { $isRefused = "$_" -match "checksum" }
+          if (-not $isRefused -or (Test-Path $env:PKSCAN_INSTALL_DIR)) { throw "A changed file was installed" }
+          Stop-Process $server
+
+      - name: Install from npm
+        shell: bash
+        run: |
+          npm install --global --ignore-scripts ./files/pkscan-*.tgz
+          # Not the one of the installer, which can come first in PATH.
+          program="$(npm prefix --global)"
+          [ "$RUNNER_OS" = Windows ] || program="$program/bin"
+          "$program/pkscan" --version
+          code=0
+          "$program/pkscan" scan no-such-directory || code=$?
+          test "$code" = 2
+
+  publish:
+    name: Publish
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [package, try]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # npm accepts releases from this workflow and environment alone.
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release
+          path: files
+
+      # Comes with npm 11, which can publish without a token.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Read the version
+        id: version
+        run: |
+          package="$(ls files/pkscan-*.tgz)"
+          version="${package#files/pkscan-}"
+          echo "version=${version%.tgz}" >> "$GITHUB_OUTPUT"
+
+      # A draft can be made again, so that a run that failed half way can be repeated.
+      - name: Refuse a version that was released
+        env:
+          TAG: v${{ steps.version.outputs.version }}
+        run: |
+          is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null || echo none)"
+          if [ "$is_draft" = false ]; then
+            echo "::error::$TAG is released already. Raise the version in Cargo.toml."
+            exit 1
+          fi
+          [ "$is_draft" = none ] || gh release delete "$TAG" --yes
+
+      - uses: actions/attest-build-provenance@0f67c3f4856b2e3261c31976d6725780e5e4c373 # v4.1.1
+        with:
+          subject-path: files/*
+
+      - name: Draft the release on GitHub
+        env:
+          TAG: v${{ steps.version.outputs.version }}
+        run: gh release create "$TAG" files/* --draft --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+
+      - name: Publish on npm
+        if: inputs.npm
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ "$(npm view "pkscan@$VERSION" version 2> /dev/null)" = "$VERSION" ]; then
+            echo "pkscan@$VERSION is on npm already."
+          else
+            npm publish "./files/pkscan-$VERSION.tgz" --access public
+          fi
+
+      - name: Publish the release on GitHub
+        env:
+          TAG: v${{ steps.version.outputs.version }}
+        run: gh release edit "$TAG" --draft=false

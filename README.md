@@ -4,12 +4,36 @@
 with [PackageScanner](https://www.package-scanner.dev). It is one program without a runtime, so
 projects of PHP, Python and WordPress need no Node.js for it.
 
-The package is called `package-scanner-cli`, and its command `pkscan`, which is shorter to type. It is not
-released yet. Until then, build it from a clone of this repository:
+## Install
+
+On macOS and Linux:
 
 ```bash
-cargo install --locked --path .
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Kazuki-tam/package-scanner-cli/releases/latest/download/pkscan-installer.sh | sh
 ```
+
+On Windows:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/Kazuki-tam/package-scanner-cli/releases/latest/download/pkscan-installer.ps1 | iex"
+```
+
+With Node.js, on all of them:
+
+```bash
+npx pkscan scan            # without installing it
+npm install --global pkscan
+```
+
+The installers need no administrator. They put the program in `~/.local/bin`, or in `%LOCALAPPDATA%\Programs\pkscan`
+on Windows, where they also add that folder to your `PATH`. Set `PKSCAN_INSTALL_DIR` to choose another one. Run
+an installer again to update. An installer holds the checksums of its release, and installs nothing else.
+The npm package runs no script when it is installed, and downloads nothing more.
+
+There are builds for macOS and Linux on x64 and ARM64, and for Windows on x64. To check that a file was built
+here, from the [releases](https://github.com/Kazuki-tam/package-scanner-cli/releases), run
+`gh attestation verify <file> --repo Kazuki-tam/package-scanner-cli`. To build it yourself, run
+`cargo install --locked --path .` in a clone.
 
 Coding agents can use the same checks through the [skill](#the-skill-for-coding-agents) in this repository.
 
@@ -118,15 +142,20 @@ file in `SSL_CERT_FILE`.
 
 ## The skill for coding agents
 
-The skill `package-scanner-cli` tells coding agents how to use PackageScanner: to scan a project, look a
-package up before they install it, and find the npm dependencies that make an install heavy. It does
-not need `pkscan` yet.
+The skill `package-scanner-cli` tells coding agents how to use `pkscan`: to scan a project, look a package up
+before they install it, and act on what was found. Write it into the project in this directory with:
+
+```bash
+pkscan skill install
+```
+
+It goes to `.claude/skills` for Claude Code, and to `.agents/skills`, which most other agents read. `--agent claude`
+or `--agent others` writes only one of them, and `--global` writes to your home directory, for all projects.
+Run it again after an update of `pkscan`. Without `pkscan`, the same skill comes with:
 
 ```bash
 npx skills add Kazuki-tam/package-scanner-cli --skill package-scanner-cli
 ```
-
-Add `-g` to install it for all projects. Its [README](skills/package-scanner-cli/README.md) says more.
 
 ## Development
 
@@ -144,8 +173,9 @@ The tests need no network. The workflow `live-check.yml` runs the tool against t
 ```text
 src/       The sources of pkscan
 tests/     Tests that run the program against a server on the same machine
-skills/    The skill, as agents install it
-helper/    The Node.js helper of the skill, in TypeScript. pkscan replaces it with the first release
+skills/    The skill, which pkscan holds and writes
+npm/       The package for npm, which a release fills with the builds
+release/   The installers, and the script that puts a release together
 ```
 
 [CONTRIBUTING.md](CONTRIBUTING.md) tells how to change something, and [SECURITY.md](SECURITY.md) what is sent

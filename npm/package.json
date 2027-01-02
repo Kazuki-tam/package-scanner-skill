@@ -1,0 +1,29 @@
+{
+  "name": "pkscan",
+  "version": "0.0.0",
+  "description": "Checks npm, Composer and PyPI lockfiles, and WordPress plugins and themes, for known malware and vulnerabilities.",
+  "keywords": [
+    "security",
+    "malware",
+    "vulnerabilities",
+    "supply-chain",
+    "lockfile"
+  ],
+  "homepage": "https://www.package-scanner.dev",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Kazuki-tam/package-scanner-cli.git",
+    "directory": "npm"
+  },
+  "bin": {
+    "pkscan": "bin/pkscan.js"
+  },
+  "files": [
+    "bin",
+    "programs"
+  ],
+  "engines": {
+    "node": ">=18"
+  }
+}

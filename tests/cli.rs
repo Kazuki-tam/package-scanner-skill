@@ -868,3 +868,100 @@ fn checks_a_plugin_for_vulnerabilities_alone() {
             .contains("ecosystem=wordpress-plugins")
     );
 }
+
+#[test]
+fn installs_the_skill_for_agents() {
+    const SKILL: &str = ".claude/skills/package-scanner-cli/SKILL.md";
+    let skill = include_str!("../skills/package-scanner-cli/SKILL.md");
+    let folder = Folder::new(&[(
+        ".claude/skills/package-scanner-cli/SKILL.md",
+        "---\nname: package-scanner-cli\n---\nold",
+    )]);
+    let install = |folder: &Folder, arguments: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_pkscan"))
+            .args(["skill", "install"])
+            .args(arguments)
+            .current_dir(&folder.0)
+            .env("HOME", folder.0.join("home"))
+            .env("USERPROFILE", folder.0.join("home"))
+            .output()
+            .unwrap();
+        (output.status.code(), stdout(&output), stderr(&output))
+    };
+
+    let (code, output, error) = install(&folder, &[]);
+    assert_eq!(code, Some(0), "{error}");
+    assert!(output.contains("Updated: "), "{output}");
+    assert!(output.contains("Installed: "), "{output}");
+    for path in [SKILL, ".agents/skills/package-scanner-cli/SKILL.md"] {
+        assert_eq!(fs::read_to_string(folder.0.join(path)).unwrap(), skill);
+    }
+    let (_, output, _) = install(&folder, &["--agent", "claude"]);
+    assert!(output.starts_with("Already up to date: ") && output.lines().count() == 1);
+
+    let (code, _, error) = install(&folder, &["--global", "--agent", "others"]);
+    assert_eq!(code, Some(0), "{error}");
+    let home = folder.0.join("home/.agents/skills/package-scanner-cli");
+    assert!(home.join("reference.md").is_file());
+    assert!(!folder.0.join("home/.claude").exists());
+
+    // What is there and not ours stays as it is.
+    for (files, message) in [
+        ((SKILL, "---\nname: mine\n---\n"), "is another skill"),
+        (
+            (".claude/skills/package-scanner-cli/SKILL.md/a", ""),
+            "Not a regular file",
+        ),
+        ((".agents/skills", "a file"), "Could not"),
+    ] {
+        let folder = Folder::new(&[files]);
+        let (code, _, error) = install(&folder, &[]);
+        assert_eq!(code, Some(2));
+        assert!(error.contains(message), "{error}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn writes_no_skill_out_of_the_project() {
+    use std::os::unix::fs::symlink;
+
+    let outside = Folder::new(&[("SKILL.md", "---\nname: package-scanner-cli\n---\n")]);
+    let refused = Folder::new(&[(".claude/settings.json", "{}")]);
+    symlink(&outside.0, refused.0.join(".claude/skills")).unwrap();
+    let linked = Folder::new(&[(".claude/skills/package-scanner-cli/reference.md", "")]);
+    symlink(
+        outside.0.join("SKILL.md"),
+        linked.0.join(".claude/skills/package-scanner-cli/SKILL.md"),
+    )
+    .unwrap();
+    for (folder, message) in [
+        (&refused, "leads out of this directory"),
+        (&linked, "Not a regular file"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_pkscan"))
+            .args(["skill", "install"])
+            .current_dir(&folder.0)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(stderr(&output).contains(message), "{}", stderr(&output));
+        assert!(!folder.0.join(".agents").exists());
+    }
+
+    // As `npx skills` sets it up.
+    let shared = Folder::new(&[(".agents/skills/a", ""), (".claude/skills/a", "")]);
+    symlink(
+        "../../.agents/skills/package-scanner-cli",
+        shared.0.join(".claude/skills/package-scanner-cli"),
+    )
+    .unwrap();
+    fs::create_dir(shared.0.join(".agents/skills/package-scanner-cli")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_pkscan"))
+        .args(["skill", "install"])
+        .current_dir(&shared.0)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(stdout(&output).contains("Already up to date: .agents/skills/package-scanner-cli"));
+}

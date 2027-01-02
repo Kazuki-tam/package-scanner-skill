@@ -9,13 +9,14 @@ mod output;
 mod request;
 mod scan;
 mod scopes;
+mod skill;
 mod text;
 
 use std::process::ExitCode;
 
 use clap::Parser;
 
-use args::{Arguments, Command};
+use args::{Arguments, Command, SkillCommand};
 
 /// What a command found out. A problem that kept it from doing so is an `Err`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +44,7 @@ fn main() -> ExitCode {
     let result = match &arguments.command {
         Command::Scan(options) => scan::run(options, &arguments.connection),
         Command::Check(options) => check::run(options, &arguments.connection),
+        Command::Skill(SkillCommand::Install(options)) => skill::install(options),
     };
     match result {
         Ok(Outcome::Passed) => ExitCode::SUCCESS,

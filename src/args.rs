@@ -28,6 +28,33 @@ pub enum Command {
     Scan(ScanOptions),
     /// Check one package, before you install it
     Check(CheckOptions),
+    /// Manage the skill that tells coding agents how to use this program
+    #[command(subcommand)]
+    Skill(SkillCommand),
+}
+
+#[derive(Subcommand)]
+pub enum SkillCommand {
+    /// Write the skill to where coding agents look for it, or update it there
+    Install(SkillOptions),
+}
+
+#[derive(Args)]
+pub struct SkillOptions {
+    /// For all of your projects, in your home directory, and not for the one in this directory
+    #[arg(long, short)]
+    pub global: bool,
+    /// Only for this agent. Without it, for both
+    #[arg(long, value_enum)]
+    pub agent: Option<Agent>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum Agent {
+    /// Claude Code, which reads .claude/skills
+    Claude,
+    /// Those that read .agents/skills, such as Codex, Cursor and GitHub Copilot
+    Others,
 }
 
 #[derive(Args)]
