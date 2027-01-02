@@ -1,19 +1,15 @@
-# Publishes pkscan on GitHub and npm. Start it by hand on main, after the version in Cargo.toml was
+# Publishes pkscan on GitHub. Start it by hand on main, after the version in Cargo.toml was
 # raised there. A pull request that changes how a release is made runs everything but the last job.
 name: Release
 
 on:
   workflow_dispatch:
-    inputs:
-      npm:
-        description: Publish on npm too
-        type: boolean
-        default: true
   pull_request:
     paths:
       - .github/workflows/release.yml
       - release/**
-      - npm/**
+      - src/**
+      - skills/**
       - Cargo.toml
       - Cargo.lock
 
@@ -60,8 +56,8 @@ jobs:
           cargo build --release --locked --target "$TARGET"
 
       # The Mac runs the build for x64 as well.
-      - name: Run it
-        run: target/"$TARGET"/release/pkscan --version
+      - name: Test
+        run: cargo test --locked --target "$TARGET"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -128,6 +124,7 @@ jobs:
           export PKSCAN_INSTALL_DIR="$RUNNER_TEMP/a folder"
           for attempt in first again; do sh files/pkscan-installer.sh; done
           "$PKSCAN_INSTALL_DIR/pkscan" --version
+          echo "$PKSCAN_INSTALL_DIR" >> "$GITHUB_PATH"
           export PKSCAN_INSTALL_DIR="$RUNNER_TEMP/refused"
           for file in files/pkscan-*.tar.gz; do echo changed >> "$file"; done
           if sh files/pkscan-installer.sh || [ -e "$PKSCAN_INSTALL_DIR" ]; then exit 1; fi
@@ -145,6 +142,7 @@ jobs:
             Get-Content -Raw files\pkscan-installer.ps1 | Invoke-Expression
           }
           pkscan --version
+          $env:PKSCAN_INSTALL_DIR | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
           if ($LASTEXITCODE -ne 0) { throw "pkscan does not run" }
           $path = [Environment]::GetEnvironmentVariable("Path", "User") -split ";"
           if (@($path | Where-Object { $_ -eq $env:PKSCAN_INSTALL_DIR }).Count -ne 1) { throw "PATH: $path" }
@@ -156,17 +154,10 @@ jobs:
           if (-not $isRefused -or (Test-Path $env:PKSCAN_INSTALL_DIR)) { throw "A changed file was installed" }
           Stop-Process $server
 
-      - name: Install from npm
+      # The builds bring their own TLS, which nothing else tries before a release.
+      - name: Ask the real service
         shell: bash
-        run: |
-          npm install --global --ignore-scripts ./files/pkscan-*.tgz
-          # Not the one of the installer, which can come first in PATH.
-          program="$(npm prefix --global)"
-          [ "$RUNNER_OS" = Windows ] || program="$program/bin"
-          "$program/pkscan" --version
-          code=0
-          "$program/pkscan" scan no-such-directory || code=$?
-          test "$code" = 2
+        run: pkscan check ms@2.1.3
 
   publish:
     name: Publish
@@ -174,8 +165,6 @@ jobs:
     needs: [package, try]
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # npm accepts releases from this workflow and environment alone.
-    environment: release
     permissions:
       contents: write
       id-token: write
@@ -189,24 +178,11 @@ jobs:
           name: release
           path: files
 
-      # Comes with npm 11, which can publish without a token.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-          package-manager-cache: false
-
       - name: Read the version
-        id: version
-        run: |
-          package="$(ls files/pkscan-*.tgz)"
-          version="${package#files/pkscan-}"
-          echo "version=${version%.tgz}" >> "$GITHUB_OUTPUT"
+        run: echo "TAG=v$(sed -n 's/^version="\(.*\)"$/\1/p' files/pkscan-installer.sh)" >> "$GITHUB_ENV"
 
-      # A draft can be made again, so that a run that failed half way can be repeated.
+      # A draft is left over when a run failed half way, and is made again.
       - name: Refuse a version that was released
-        env:
-          TAG: v${{ steps.version.outputs.version }}
         run: |
           is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null || echo none)"
           if [ "$is_draft" = false ]; then
@@ -219,23 +195,9 @@ jobs:
         with:
           subject-path: files/*
 
-      - name: Draft the release on GitHub
-        env:
-          TAG: v${{ steps.version.outputs.version }}
+      # Nobody gets it before all of its files are there.
+      - name: Draft the release
         run: gh release create "$TAG" files/* --draft --target "$GITHUB_SHA" --title "$TAG" --generate-notes
 
-      - name: Publish on npm
-        if: inputs.npm
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          if [ "$(npm view "pkscan@$VERSION" version 2> /dev/null)" = "$VERSION" ]; then
-            echo "pkscan@$VERSION is on npm already."
-          else
-            npm publish "./files/pkscan-$VERSION.tgz" --access public
-          fi
-
-      - name: Publish the release on GitHub
-        env:
-          TAG: v${{ steps.version.outputs.version }}
+      - name: Publish the release
         run: gh release edit "$TAG" --draft=false

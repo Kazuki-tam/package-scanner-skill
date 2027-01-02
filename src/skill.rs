@@ -97,7 +97,13 @@ fn refuse_other_skill(folder: &Path) -> Result<(), String> {
     }
     let path = folder.join("SKILL.md");
     if !is_there(&path) {
-        return Ok(());
+        return match FILES.iter().find(|(name, _)| is_there(&folder.join(name))) {
+            Some((name, _)) => Err(format!(
+                "{} belongs to something else, so it was left as it is",
+                folder.join(name).display()
+            )),
+            None => Ok(()),
+        };
     }
     let content = fs::read_to_string(&path)
         .map_err(|error| format!("Could not read {}: {error}", path.display()))?;

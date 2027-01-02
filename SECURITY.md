@@ -10,13 +10,13 @@ Security fixes are applied to the latest version on the default branch. Older sn
 
 - Provides `pkscan`, a command line tool in Rust, that sends the files of a project to the public PackageScanner HTTP API
 - Provides a skill that tells coding agents how to use it, or `curl` where it cannot run
-- Publishes `pkscan` on GitHub and npm, with installers for macOS, Linux and Windows
+- Publishes `pkscan` on GitHub, with installers for macOS, Linux and Windows
 
 ## Data handling expectations
 
 - A scan may upload a lockfile of npm, a `composer.lock`, a file of Python (`uv.lock`, `poetry.lock` or `requirements.txt`), the lists of WordPress plugins and themes, or several of them, and optionally `package.json`, a Dockerfile, `.nvmrc` or `.node-version`, `.php-version`, `.python-version`, `wp-includes/version.php`, and a list of accepted vulnerabilities with its reasons to `https://www.package-scanner.dev/api`
 - `pkscan` finds the files it sends by fixed names, which `README.md` lists, and `--dry-run` shows them without sending. A Dockerfile or a list of accepted vulnerabilities is only sent when it is named
-- It refuses files with other names, such as `.npmrc`, `auth.json`, `.env` and `wp-config.php`, also behind a link, and files that are no text in UTF-8 or marked UTF-16
+- It refuses files with other names, such as `.npmrc`, `auth.json`, `.env` and `wp-config.php`, also behind a link, and files that are binary
 - It takes user names, passwords and queries out of the addresses in `package.json` and the lockfiles, because a git dependency or a private index can be named with them. It does not look for secrets anywhere else in these files
 - It asks the service to keep no report, sends to no other server, and follows no redirect
 - `pkscan check` sends only the name of the package, and optionally the version and the ecosystem. It does not send a name in a private scope of the project
@@ -26,9 +26,8 @@ Security fixes are applied to the latest version on the default branch. Older sn
 
 ## Releases
 
-- Releases are built by `.github/workflows/release.yml` from `main`, which also attests where each file was built. npm gets them without a stored token
+- Releases are built by `.github/workflows/release.yml` from `main`, which also attests where each file was built.
 - The installers hold the SHA-256 checksums of their release, download over HTTPS, need no administrator, and install nothing when a checksum differs
-- The npm package holds the programs for all systems. It has no dependencies, runs no script when it is installed, and downloads nothing
 
 ## Security boundaries
 
@@ -61,7 +60,7 @@ Contact the repository owners through the security contact or process listed on 
 
 ## Secure contribution rules
 
-- Keep dependencies few, unless there is a strong justification, and the npm package without any
+- Keep dependencies few, unless there is a strong justification
 - Add timeouts to all outbound network calls
 - Do not expand file collection beyond explicitly provided paths
 - Do not add support for sending auth material, registry credentials, or environment files

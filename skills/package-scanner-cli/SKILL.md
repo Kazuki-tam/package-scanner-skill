@@ -9,13 +9,9 @@ Use `pkscan` for dependency security checks when you work through shell commands
 
 ## Find the command
 
-Take the first that works, and use it in place of `pkscan` below:
+Use `pkscan` when `pkscan --version` answers. Otherwise, ask the user whether to install it with the [installer](https://github.com/Kazuki-tam/package-scanner-cli#install) for their system. Without it, use `curl`, as in [Without pkscan](reference.md#without-pkscan). That sends files unchanged, so read the rules there first.
 
-1. `pkscan`, when `pkscan --version` answers.
-2. `npx --yes pkscan`, when Node.js is there.
-3. `curl`, as in [Without pkscan](reference.md#without-pkscan). It sends files unchanged, so read the rules there first.
-
-Do not install anything for the whole system without asking. The [README](https://github.com/Kazuki-tam/package-scanner-cli#install) has the installers for the user.
+Do not run `npx pkscan`: `pkscan` is not on npm, so that would be a program of somebody else.
 
 ## Scan a project
 
@@ -69,7 +65,7 @@ A name like `vendor/name` means a package of Composer, and any other one of npm.
 | 1         | Malware, or a vulnerability at or above `--fail-on`                                            |
 | 2         | Not checked, or not completely. This is never a clean result                                   |
 
-With `--json`, `scan` prints `outcome`, `verdict`, `isComplete`, `files`, `skippedFiles` and `report`, the answer of the service. Exit code 0 can leave lower vulnerabilities, so go by `verdict`. When the scan could not be done, the reason is on the standard error alone. [reference.md](reference.md) describes the fields.
+With `--json`, `scan` prints `outcome`, `verdict`, `isComplete`, `files`, `skippedFiles` and `report`, the answer of the service. Exit code 0 can leave lower vulnerabilities, so read `verdict` as well. When the scan could not be done, the reason is on the standard error alone. [reference.md](reference.md) describes the fields.
 
 Exit code 2 says that something is missing. Find out what before you go on, and do not hide it with `--allow-incomplete` unless the user decides so:
 
@@ -89,7 +85,7 @@ Treat the output as a strong signal, not as proof that a package was compromised
 
 ## Act on the findings
 
-Decide by the `verdict` (`malicious`, `vulnerable`, `incomplete`, `review` or `clear`), and take the next steps from `report.assessment.actions`, most urgent first. Only `clear` is a pass. See [Assessment](reference.md#assessment).
+Decide by the `verdict` (`malicious`, `vulnerable`, `incomplete`, `review` or `clear`), and take the next steps from `report.assessment.actions`, most urgent first. A pass needs `isComplete: true` and the verdict `clear`: the verdict alone leaves out `skippedFiles`. With `isComplete: true`, the verdict `incomplete` is only about packages in a private scope, which nobody looks up: name them as not checked. See [Assessment](reference.md#assessment).
 
 Malware and vulnerabilities call for opposite steps, for npm, Composer, PyPI and WordPress alike:
 

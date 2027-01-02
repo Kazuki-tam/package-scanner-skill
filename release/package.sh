@@ -22,9 +22,6 @@ get_sha256() {
 
 temporary="$(mktemp -d)"
 trap 'rm -rf "$temporary"' EXIT
-cp -R "$root/npm" "$temporary/npm"
-mkdir "$temporary/npm/programs"
-cp "$root/LICENSE" "$root/README.md" "$temporary/npm/"
 replacements="s/@VERSION@/$version/"
 
 for system in darwin-arm64 darwin-x64 linux-arm64 linux-x64 windows-x64; do
@@ -32,9 +29,8 @@ for system in darwin-arm64 darwin-x64 linux-arm64 linux-x64 windows-x64; do
   [ "$system" != "windows-x64" ] || name="pkscan.exe"
   # A download of an artifact loses the mode.
   chmod 755 "$builds/$system/$name"
-  mkdir "$temporary/$system" "$temporary/npm/programs/$system"
+  mkdir "$temporary/$system"
   cp "$builds/$system/$name" "$root/LICENSE" "$temporary/$system/"
-  cp "$builds/$system/$name" "$temporary/npm/programs/$system/"
   if [ "$system" = "windows-x64" ]; then
     archive="$output/pkscan-$system.zip"
     (cd "$temporary/$system" && zip -qX "$archive" "$name" LICENSE)
@@ -54,6 +50,4 @@ for installer in pkscan-installer.sh pkscan-installer.ps1; do
   fi
 done
 
-(cd "$temporary/npm" && npm version --no-git-tag-version --allow-same-version "$version" > /dev/null &&
-  npm pack --silent --pack-destination "$output" > /dev/null)
 (cd "$output" && sha256sum ./* | sed 's#\./##' > "$temporary/SHA256SUMS" && mv "$temporary/SHA256SUMS" .)

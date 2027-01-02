@@ -935,7 +935,14 @@ fn writes_no_skill_out_of_the_project() {
         linked.0.join(".claude/skills/package-scanner-cli/SKILL.md"),
     )
     .unwrap();
+    let other = Folder::new(&[("docs/reference.md", "# Ours"), (".claude/skills/a", "")]);
+    symlink(
+        "../../docs",
+        other.0.join(".claude/skills/package-scanner-cli"),
+    )
+    .unwrap();
     for (folder, message) in [
+        (&other, "belongs to something else"),
         (&refused, "leads out of this directory"),
         (&linked, "Not a regular file"),
     ] {

@@ -24,6 +24,8 @@
   }
   $directory = $env:PKSCAN_INSTALL_DIR
   if (-not $directory) { $directory = Join-Path $env:LOCALAPPDATA "Programs\pkscan" }
+  # It goes into PATH, where a relative one would depend on the directory.
+  $directory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($directory)
 
   $temporary = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid())
   New-Item -ItemType Directory -Path $temporary | Out-Null
@@ -35,13 +37,15 @@
       throw "The download does not match its checksum, so nothing was installed"
     }
     Expand-Archive -Path $archive -DestinationPath $temporary
+    # Tried first, so that one that does not start replaces none that does.
+    $installed = & (Join-Path $temporary "pkscan.exe") --version
+    if ($LASTEXITCODE -ne 0) { throw "pkscan does not start on this computer" }
     New-Item -ItemType Directory -Force -Path $directory | Out-Null
     Copy-Item -Force (Join-Path $temporary "pkscan.exe") $directory
   } finally {
     Remove-Item -Recurse -Force $temporary
   }
-  $program = Join-Path $directory "pkscan.exe"
-  Write-Host "Installed $(& $program --version) to $program"
+  Write-Host "Installed $installed to $(Join-Path $directory "pkscan.exe")"
 
   # The PATH of the person, not of the whole computer, which needs no administrator. Read without
   # filling in its variables, such as %USERPROFILE%, so that they stay.

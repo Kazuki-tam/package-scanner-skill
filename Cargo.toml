@@ -9,7 +9,7 @@ homepage = "https://www.package-scanner.dev"
 repository = "https://github.com/Kazuki-tam/package-scanner-cli"
 keywords = ["security", "npm", "composer", "pypi", "malware"]
 categories = ["command-line-utilities"]
-# It is released on GitHub and npm, not on crates.io.
+# It is released on GitHub, not on crates.io.
 publish = false
 
 # Short, because people type it.
@@ -31,7 +31,7 @@ unsafe_code = "forbid"
 all = "warn"
 
 [profile.release]
-# Small, because the npm package holds the programs for all systems.
+# Small to download. Most of the time goes to the network.
 opt-level = "z"
 lto = true
 strip = true

@@ -11,7 +11,7 @@ Thanks for contributing to this repository.
 
 ## Development principles
 
-- Add few crates, and none to the npm package
+- Add few crates
 - Make outbound requests explicit and bounded by timeouts
 - Do not read or transmit secrets, `.npmrc`, or environment files
 - Update docs whenever command behavior or data flow changes
@@ -30,7 +30,7 @@ The last one runs the tests, and needs `rustup component add llvm-tools` and `ca
 
 Use releases of crates that are at least 7 days old, and commit `Cargo.lock`.
 
-`release.yml` builds `pkscan` for every system, and tries the installers and the npm package, when a pull request changes `release/`, `npm/` or the crates.
+`release.yml` builds `pkscan` for every system, and tries the installers, when a pull request changes what goes into a release.
 
 ## Changing request behavior
 

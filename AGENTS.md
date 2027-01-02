@@ -7,9 +7,8 @@ This file provides guidance to coding agents when working with code in this repo
 This repository holds `pkscan`, a command line tool in Rust for people, CI and coding agents that uses the public PackageScanner HTTP API (`https://www.package-scanner.dev/api`), and the skill `package-scanner-cli`, which tells agents how to use it.
 
 ```text
-Cargo.toml, src/, tests/     pkscan. The crate is called package-scanner-cli, and the npm package pkscan
+Cargo.toml, src/, tests/     pkscan. The crate is called package-scanner-cli
 skills/package-scanner-cli/  The skill. Keep its name and place, which installed copies update from
-npm/                         The npm package, without the programs and the version, which a release adds
 release/                     The installers, and package.sh, which puts the files of a release together
 ```
 
@@ -37,14 +36,14 @@ cargo test <name>                                                               
 
 ## The skill
 
-`npx skills update` and `npx skills add` take what is on `main`, and `pkscan skill install` what was released. So `main` must not describe an option before its release: `npx --yes pkscan` gives agents the released one.
+`npx skills update` and `npx skills add` take what is on `main`, and `pkscan skill install` what was released. So `main` must not describe an option before its release.
 
 ## Releases
 
-- `release.yml` is started by hand on `main`, and publishes the version in `Cargo.toml` on GitHub and npm. Never publish from a machine.
+- `release.yml` is started by hand on `main`, and publishes the version in `Cargo.toml` on GitHub. Never publish from a machine.
 - The names of the files of a release are a public contract, because the addresses of the installers end with them.
 - The installers check what they download against the checksums that `package.sh` writes into them. Keep them in ASCII, for a POSIX shell and Windows PowerShell 5.1, and without need of an administrator.
-- The npm package has no dependencies and no install scripts, and holds all programs.
+- `pkscan` is not on npm. Until the name belongs to us there, nothing may tell people or agents to run `npx pkscan`, which could be a program of somebody else.
 
 ## Guardrails
 

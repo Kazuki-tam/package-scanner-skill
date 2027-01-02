@@ -18,17 +18,9 @@ On Windows:
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/Kazuki-tam/package-scanner-cli/releases/latest/download/pkscan-installer.ps1 | iex"
 ```
 
-With Node.js, on all of them:
-
-```bash
-npx pkscan scan            # without installing it
-npm install --global pkscan
-```
-
 The installers need no administrator. They put the program in `~/.local/bin`, or in `%LOCALAPPDATA%\Programs\pkscan`
 on Windows, where they also add that folder to your `PATH`. Set `PKSCAN_INSTALL_DIR` to choose another one. Run
 an installer again to update. An installer holds the checksums of its release, and installs nothing else.
-The npm package runs no script when it is installed, and downloads nothing more.
 
 There are builds for macOS and Linux on x64 and ARM64, and for Windows on x64. To check that a file was built
 here, from the [releases](https://github.com/Kazuki-tam/package-scanner-cli/releases), run
@@ -124,12 +116,16 @@ is all there is. `scan` gives:
 | `skippedFiles`  | Files that were found and not scanned, each with `path` and `reason`      |
 | `report`        | The answer of the service as it is, with the packages that have a finding |
 
+The `verdict` comes from the service, which knows nothing of `skippedFiles`, and counts packages in a private scope
+as not checked. So `clear` is a pass only when `isComplete` is `true`.
+
 `check` gives `schemaVersion`, `outcome`, `isComplete`, `name`, `version`, `ecosystem`, and the answers
 of the service as `malware`, `otherMalware` (releases other than the checked one) and `vulnerabilities`.
 
 ## What is sent
 
-- Only files with the names above. Others, such as `.npmrc` and `.env`, are refused, and so is a link
+- Only files with the names above, and with `--lockfile` also `requirements` files with a longer name, such as
+  `requirements-dev.txt`. Others, such as `.npmrc` and `.env`, are refused, and so is a link
   to one of them.
 - User names, passwords and queries are taken out of the addresses in `package.json` and the lockfiles.
 - The service keeps no report of a scan. There is no telemetry.
@@ -174,7 +170,6 @@ The tests need no network. The workflow `live-check.yml` runs the tool against t
 src/       The sources of pkscan
 tests/     Tests that run the program against a server on the same machine
 skills/    The skill, which pkscan holds and writes
-npm/       The package for npm, which a release fills with the builds
 release/   The installers, and the script that puts a release together
 ```
 

@@ -60,11 +60,18 @@ main() {
   tar -xzf "$temporary/pkscan.tar.gz" -C "$temporary" pkscan
 
   mkdir -p "$directory"
-  # Moved in one step, because a running program cannot be written over.
+  # It can end up in PATH, where a relative one would depend on the directory.
+  directory="$(cd "$directory" && pwd)"
   cp "$temporary/pkscan" "$directory/.pkscan.new"
   chmod 755 "$directory/.pkscan.new"
+  # Tried first, so that one that does not start replaces none that does.
+  installed="$("$directory/.pkscan.new" --version)" || {
+    rm -f "$directory/.pkscan.new"
+    fail "pkscan does not start from $directory"
+  }
+  # In one step, because a running program cannot be written over.
   mv -f "$directory/.pkscan.new" "$directory/pkscan"
-  echo "Installed $("$directory/pkscan" --version) to $directory/pkscan"
+  echo "Installed $installed to $directory/pkscan"
 
   case ":$PATH:" in
     *":$directory:"*) ;;
